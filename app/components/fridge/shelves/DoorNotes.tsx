@@ -1,22 +1,44 @@
 'use client';
 // app/components/fridge/shelves/DoorNotes.tsx
 // 가족 게시판: 닫힌 냉장실 문에 붙은 작은 화이트보드 (선반 보기 베타)
-// - 문 위의 보드(냉장실 문 중상단, 손잡이 오른쪽)에는 실제로 쓴 메모를 아주 작은 체크박스 목록으로 두 칸에 적어 둔다 (읽기는 크게 펼쳐서)
+// - 문 위의 보드(냉장실 문 중상단, 손잡이 오른쪽)에는 실제로 쓴 글을 아주 작게 두 칸에 적어 둔다 (읽기는 크게 펼쳐서)
 // - 보드를 누르면 화면 가운데에 큰 화이트보드가 뜨고 뒤는 어둡게 가린다. 보드 안에서 스크롤로 모든 기록을 본다
-// - 큰 보드에서 가족 누구나 쓰고, 눌러서 확인(줄 긋기)하고, 확인된 메모만 "⋯"에서 지운다
-// - 새 메모는 다른 가족에게 알림이 간다 (서버가 알림 설정과 5분 간격을 지킨다)
+// - 체크리스트 대신 글과 댓글 (2026-11-30). 50대 가족이 다른 글에 답하려고 새 글을 쓰고 체크하는 것을 보고 바꿨다
+//   글마다 댓글을 달고, "⋯"에서 고치기(쓴 사람만)와 지우기(가족 누구나, 한 번 더 눌러야)를 한다
+// - 새 글과 댓글은 다른 가족에게 알림이 간다 (서버가 알림 설정과 5분 간격을 지킨다)
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
-import { BellIcon, CheckIcon, MoreHorizontalIcon, XIcon } from 'lucide-react';
+import {
+  BellIcon,
+  MessageCircleIcon,
+  MoreHorizontalIcon,
+  XIcon,
+} from 'lucide-react';
 import { track } from '@/app/lib/analytics/gtag';
 import {
-  useCheckNote,
+  useAddComment,
   useCreateNote,
+  useDeleteComment,
   useDeleteNote,
+  useEditComment,
+  useEditNote,
   useNotes,
 } from '@/app/lib/notes/useNotes';
-import { NOTE_TEXT_MAX, type Note } from '@/app/lib/schemas/notes';
+import { useCurrentFridge } from '@/app/lib/fridges/useCurrentFridge';
+import {
+  COMMENT_TEXT_MAX,
+  NOTE_TEXT_MAX,
+  type Note,
+  type NoteComment,
+} from '@/app/lib/schemas/notes';
 
 // 문 위 보드에 작은 글씨로 적어 두는 메모 수. 보드 높이는 144px로 늘 같아
 // 두 칸이 차는 만큼 넉넉히 두고, 넘치는 줄은 보드가 잘라 낸다
@@ -45,71 +67,337 @@ export function noteTime(date: Date, now = new Date()): string {
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 }
 
-const NoteRow: React.FC<{ note: Note }> = ({ note }) => {
-  const check = useCheckNote();
-  const remove = useDeleteNote();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const checked = note.checked !== null;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// 최근 하루 안에 가족이 쓴 글과 댓글 수 (내가 쓴 것은 빼고)
+export function recentActivity(
+  notes: Note[],
+  myUserId?: string,
+  now = Date.now(),
+): number {
+  const isRecent = (at: Date, authorId: string | null) =>
+    now - at.getTime() < DAY_MS && authorId !== myUserId;
+  return notes.reduce(
+    (sum, note) =>
+      sum +
+      Number(isRecent(note.createdAt, note.author.id)) +
+      note.comments.filter(c => isRecent(c.createdAt, c.author.id)).length,
+    0,
+  );
+}
+
+// 고치기 입력칸. 저장하면 닫히고, 취소나 Esc로 그만둔다
+const EditText: React.FC<{
+  initial: string;
+  max: number;
+  label: string;
+  isPending: boolean;
+  onSave: (text: string) => void;
+  onCancel: () => void;
+}> = ({ initial, max, label, isPending, onSave, onCancel }) => {
+  const [text, setText] = useState(initial);
+  const trimmed = text.trim();
   return (
-    <li className="border-b border-dashed border-gray-200 py-2 last:border-b-0">
-      <div className="flex items-start gap-2">
-        {/* 메모를 누르면 확인(줄 긋기), 다시 누르면 확인 풀기 */}
-        <button
-          type="button"
-          aria-pressed={checked}
-          disabled={check.isPending}
-          onClick={() => {
-            setMenuOpen(false);
-            check.mutate({ id: note.id, checked: !checked });
-          }}
-          className="flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left"
-        >
-          <span
-            aria-hidden
-            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ring-1 ring-black/20 ${
-              checked ? 'bg-[#6B46C1] ring-[#6B46C1]' : 'bg-white/70'
-            }`}
-          >
-            {checked && <CheckIcon size={14} className="text-white" />}
-          </span>
-          <span className="min-w-0">
-            <span
-              className={`block text-[15px] break-words ${
-                checked ? 'text-gray-500 line-through' : 'text-gray-900'
-              }`}
+    <form
+      onSubmit={event => {
+        event.preventDefault();
+        if (trimmed && !isPending) onSave(trimmed);
+      }}
+      className="flex gap-2"
+    >
+      <input
+        // 고치기를 누른 직후 바로 고치게 한다
+        autoFocus
+        value={text}
+        onChange={event => setText(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+        maxLength={max}
+        aria-label={label}
+        className="h-11 min-w-0 flex-1 rounded-xl bg-[#F4F4F8] px-3 text-[17px] text-gray-800 focus:ring-2 focus:ring-[#A794D6] focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!trimmed || isPending}
+        className="h-11 shrink-0 rounded-xl bg-[#6B46C1] px-3 text-sm font-semibold text-white disabled:opacity-50"
+      >
+        저장
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="h-11 shrink-0 px-2 text-sm text-gray-500"
+      >
+        취소
+      </button>
+    </form>
+  );
+};
+
+// ⋯ 메뉴는 보드 전체에서 하나만 열린다. 다른 ⋯를 누르거나 메뉴 밖 빈 곳을 누르면 닫힌다 (2026-11-30)
+type MenuState = { id: string; confirming: boolean } | null;
+const MenuContext = createContext<{
+  menu: MenuState;
+  setMenu: (menu: MenuState) => void;
+}>({ menu: null, setMenu: () => {} });
+
+// ⋯ 메뉴: 고치기(쓴 사람만), 지우기(가족 누구나). 지우기는 한 번 더 눌러야 지워진다 (실수로 가족 글을 지우지 않게)
+const RowMenu: React.FC<{
+  id: string;
+  label: string;
+  canEdit: boolean;
+  isDeleting: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}> = ({ id, label, canEdit, isDeleting, onEdit, onDelete }) => {
+  const { menu, setMenu } = useContext(MenuContext);
+  const open = menu?.id === id;
+  const confirming = open && menu.confirming;
+  // 닫힌 쪽은 폭이 0으로 접히고 투명해진다. 닫힌 동안은 누를 수 없게 inert
+  const swap = (shown: boolean) =>
+    `grid transition-[grid-template-columns,opacity] duration-200 ease-out motion-reduce:transition-none ${
+      shown ? 'grid-cols-[1fr] opacity-100' : 'grid-cols-[0fr] opacity-0'
+    }`;
+  return (
+    // ⋯를 누르면 그 자리에서 "고치기 / 지우기"가 옆으로 펼쳐지고 ⋯는 사라진다. 닫히면 다시 ⋯가 나타난다 (2026-11-30)
+    // 이 안을 누르면 보드가 메뉴를 닫지 않는다 (밖을 누를 때만 닫는다)
+    <div data-row-menu className="flex h-9 shrink-0 items-center">
+      <div aria-hidden={!open} inert={!open} className={swap(open)}>
+        <div className="min-w-0 overflow-hidden">
+          {/* 테두리(ring)가 잘리지 않게 안쪽에 1px 여백을 둔다 */}
+          <div className="flex gap-1.5 p-px whitespace-nowrap">
+            {canEdit && !confirming && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(null);
+                  onEdit();
+                }}
+                className="h-8 rounded-lg bg-white px-3 text-sm font-semibold text-gray-700 ring-1 ring-black/10"
+              >
+                고치기
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => {
+                if (!confirming) {
+                  setMenu({ id, confirming: true });
+                  return;
+                }
+                setMenu(null);
+                onDelete();
+              }}
+              className="h-8 rounded-lg bg-white px-3 text-sm font-semibold text-red-600 ring-1 ring-black/10 disabled:opacity-50"
             >
-              {note.text}
-            </span>
-            <span className="mt-0.5 block text-xs text-gray-500">
-              {note.author.name ?? '가족'}, {noteTime(note.createdAt)}
-              {note.checked && ` / ${note.checked.by.name ?? '가족'} 확인`}
-            </span>
-          </span>
-        </button>
-        {/* 지우기는 확인된 메모에만, 한 번 더 눌러야 보이게 둔다 */}
-        {checked && (
+              {confirming ? '정말 지우기' : '지우기'}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div aria-hidden={open} inert={open} className={swap(!open)}>
+        <div className="min-w-0 overflow-hidden">
           <button
             type="button"
-            aria-label="메모 더 보기"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(open => !open)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-gray-500 active:bg-black/5"
+            aria-label={`${label} 더 보기`}
+            aria-expanded={open}
+            onClick={() => setMenu({ id, confirming: false })}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-500 active:bg-black/5"
           >
             <MoreHorizontalIcon size={18} />
           </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const CommentRow: React.FC<{
+  note: Note;
+  comment: NoteComment;
+  myUserId?: string;
+}> = ({ note, comment, myUserId }) => {
+  const edit = useEditComment();
+  const remove = useDeleteComment();
+  const [editing, setEditing] = useState(false);
+  return (
+    <li className="flex items-start gap-1 py-1.5">
+      <div className="min-w-0 flex-1">
+        {editing ? (
+          <EditText
+            initial={comment.text}
+            max={COMMENT_TEXT_MAX}
+            label="댓글 고치기"
+            isPending={edit.isPending}
+            onCancel={() => setEditing(false)}
+            onSave={text =>
+              edit.mutate(
+                { noteId: note.id, commentId: comment.id, text },
+                { onSuccess: () => setEditing(false) },
+              )
+            }
+          />
+        ) : (
+          <p className="text-sm break-words text-gray-800">
+            <span className="mr-1.5 font-semibold text-gray-900">
+              {comment.author.name ?? '탈퇴한 구성원'}
+            </span>
+            {comment.text}
+          </p>
+        )}
+        <p className="mt-0.5 text-xs text-gray-400">
+          {noteTime(comment.createdAt)}
+          {comment.editedAt && ' (고침)'}
+        </p>
+      </div>
+      {!editing && (
+        <RowMenu
+          id={`comment-${comment.id}`}
+          label="댓글"
+          canEdit={Boolean(myUserId) && comment.author.id === myUserId}
+          isDeleting={remove.isPending}
+          onEdit={() => setEditing(true)}
+          onDelete={() =>
+            remove.mutate({ noteId: note.id, commentId: comment.id })
+          }
+        />
+      )}
+    </li>
+  );
+};
+
+// 글 하나: 글, 쓴 사람과 시각, 댓글, 댓글 달기 (2026-11-30, 체크리스트 대신)
+// 답할 곳이 없어 새 글로 답하던 것을 글 아래 댓글로 모은다
+const NoteRow: React.FC<{ note: Note; myUserId?: string }> = ({
+  note,
+  myUserId,
+}) => {
+  const edit = useEditNote();
+  const remove = useDeleteNote();
+  const addComment = useAddComment();
+  const [editing, setEditing] = useState(false);
+  const [commenting, setCommenting] = useState(false);
+  const [comment, setComment] = useState('');
+  const submitComment = () => {
+    const trimmed = comment.trim();
+    if (!trimmed || addComment.isPending) return;
+    addComment.mutate(
+      { noteId: note.id, text: trimmed },
+      {
+        onSuccess: () => {
+          setComment('');
+          setCommenting(false);
+        },
+      },
+    );
+  };
+  return (
+    <li className="border-b border-dashed border-gray-200 py-2.5 last:border-b-0">
+      <div className="flex items-start gap-1">
+        <div className="min-w-0 flex-1">
+          {editing ? (
+            <EditText
+              initial={note.text}
+              max={NOTE_TEXT_MAX}
+              label="글 고치기"
+              isPending={edit.isPending}
+              onCancel={() => setEditing(false)}
+              onSave={text =>
+                edit.mutate(
+                  { id: note.id, text },
+                  { onSuccess: () => setEditing(false) },
+                )
+              }
+            />
+          ) : (
+            <p className="text-[15px] break-words text-gray-900">{note.text}</p>
+          )}
+          <p className="mt-0.5 text-xs text-gray-500">
+            {note.author.name ?? '탈퇴한 구성원'}, {noteTime(note.createdAt)}
+            {note.editedAt && ' (고침)'}
+          </p>
+        </div>
+        {!editing && (
+          <RowMenu
+            id={`note-${note.id}`}
+            label="글"
+            canEdit={Boolean(myUserId) && note.author.id === myUserId}
+            isDeleting={remove.isPending}
+            onEdit={() => setEditing(true)}
+            onDelete={() => remove.mutate(note.id)}
+          />
         )}
       </div>
-      {checked && menuOpen && (
-        <div className="mt-1 flex justify-end">
+
+      {note.comments.length > 0 && (
+        <ul
+          aria-label="댓글"
+          className="mt-1.5 ml-1 border-l-2 border-[#ECEAF3] pl-3"
+        >
+          {note.comments.map(item => (
+            <CommentRow
+              key={item.id}
+              note={note}
+              comment={item}
+              myUserId={myUserId}
+            />
+          ))}
+        </ul>
+      )}
+
+      {commenting ? (
+        <form
+          onSubmit={event => {
+            event.preventDefault();
+            submitComment();
+          }}
+          className="mt-2 ml-1 flex gap-2 pl-3"
+        >
+          <input
+            // 댓글 달기를 누른 직후 바로 쓰게 한다
+            autoFocus
+            value={comment}
+            onChange={event => setComment(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') {
+                event.stopPropagation();
+                setCommenting(false);
+              }
+            }}
+            maxLength={COMMENT_TEXT_MAX}
+            aria-label="댓글 내용"
+            placeholder="댓글 달기"
+            className="h-11 min-w-0 flex-1 rounded-xl bg-[#F4F4F8] px-3 text-[17px] text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-[#A794D6] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!comment.trim() || addComment.isPending}
+            className="h-11 shrink-0 rounded-xl bg-[#6B46C1] px-3 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            등록
+          </button>
+        </form>
+      ) : (
+        !editing && (
           <button
             type="button"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate(note.id)}
-            className="h-10 rounded-lg bg-white px-4 text-sm font-semibold text-red-600 ring-1 ring-black/10"
+            onClick={() => setCommenting(true)}
+            className="mt-1 flex h-9 items-center gap-1 rounded-lg px-1 text-sm font-medium text-[#6B46C1] active:bg-[#F1EDFA]"
           >
-            지우기
+            <MessageCircleIcon size={15} aria-hidden />
+            댓글 달기
           </button>
-        </div>
+        )
+      )}
+      {addComment.isError && (
+        <p role="alert" className="mt-1 text-xs text-red-500">
+          댓글을 달지 못했어요. 잠시 뒤 다시 해 주세요.
+        </p>
       )}
     </li>
   );
@@ -119,11 +407,13 @@ const NoteRow: React.FC<{ note: Note }> = ({ note }) => {
 const NotesBoard: React.FC<{
   isOpen: boolean;
   notes: Note[];
+  myUserId?: string;
   onClose: () => void;
-}> = ({ isOpen, notes, onClose }) => {
+}> = ({ isOpen, notes, myUserId, onClose }) => {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const [text, setText] = useState('');
+  const [menu, setMenu] = useState<MenuState>(null);
   const create = useCreateNote();
   // 비어 있는 동안 예시 문구를 번갈아 보여 준다. 움직임 줄이기 설정이면 첫 예시만
   const [exampleIndex, setExampleIndex] = useState(0);
@@ -172,7 +462,13 @@ const NotesBoard: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={event => event.stopPropagation()}
+        onClick={event => {
+          event.stopPropagation();
+          // 열린 ⋯ 메뉴 밖을 누르면 메뉴를 닫는다
+          if (!(event.target as HTMLElement).closest('[data-row-menu]')) {
+            setMenu(null);
+          }
+        }}
         className="animate-dialog-in relative flex h-[min(80vh,640px)] w-full max-w-md flex-col rounded-md border-[6px] border-[#C3C9D4] bg-white shadow-[0_20px_60px_rgba(0,0,0,0.35)]"
       >
         {/* 제목은 가운데, 닫기는 오른쪽. 왼쪽에 같은 폭의 빈 칸을 두어 제목이 정확히 가운데에 온다 */}
@@ -207,7 +503,7 @@ const NotesBoard: React.FC<{
               value={text}
               onChange={event => setText(event.target.value)}
               maxLength={NOTE_TEXT_MAX}
-              aria-label="메모 내용"
+              aria-label="글 내용"
               placeholder={`예: ${NOTE_EXAMPLES[exampleIndex]}`}
               className="h-12 min-w-0 flex-1 rounded-xl bg-[#F4F4F8] px-3 text-[17px] text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:ring-[#A794D6] focus:outline-none"
             />
@@ -221,22 +517,24 @@ const NotesBoard: React.FC<{
           </form>
           {create.isError && (
             <p role="alert" className="mt-1 px-1 text-xs text-red-500">
-              붙이지 못했어요. 확인된 메모를 지우거나 잠시 뒤 다시 해 주세요.
+              붙이지 못했어요. 오래된 글을 지우거나 잠시 뒤 다시 해 주세요.
             </p>
           )}
         </div>
         {notes.length === 0 ? (
           <p className="flex flex-1 items-center justify-center text-sm text-gray-400">
-            아직 메모가 없어요
+            아직 글이 없어요
           </p>
         ) : (
           <ul
             aria-label="게시판 기록"
             className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3"
           >
-            {notes.map(note => (
-              <NoteRow key={note.id} note={note} />
-            ))}
+            <MenuContext.Provider value={{ menu, setMenu }}>
+              {notes.map(note => (
+                <NoteRow key={note.id} note={note} myUserId={myUserId} />
+              ))}
+            </MenuContext.Provider>
           </ul>
         )}
       </div>
@@ -253,16 +551,15 @@ const NotesBoard: React.FC<{
 // 냉장고를 여는 버튼보다 위에 놓아 보드를 눌러도 문이 열리지 않는다
 const DoorNotes: React.FC = () => {
   const notes = useNotes(true).data ?? [];
+  const myUserId = useCurrentFridge().data?.myUserId;
   const [isOpen, setIsOpen] = useState(false);
-  const unchecked = notes.filter(note => note.checked === null);
-  // 확인 전 메모가 먼저 오도록 정렬된 목록을 그대로, 실제로 쓴 글을 아주 작게 적는다
+  // 최근 하루 안에 가족이 새로 쓴 글과 댓글 수 (내가 쓴 것은 빼고). 제목 줄 종 옆에 둔다
+  const recent = recentActivity(notes, myUserId);
+  // 새 글부터, 실제로 쓴 글을 아주 작게 적는다
   const lines = notes.slice(0, PREVIEW_ON_BOARD);
   const open = () => {
     setIsOpen(true);
-    track('board_opened', {
-      count: notes.length,
-      unchecked: unchecked.length,
-    });
+    track('board_opened', { count: notes.length, recent });
   };
   return (
     <>
@@ -273,8 +570,8 @@ const DoorNotes: React.FC = () => {
           // 업데이트 안내(ShelfUpdateGuide)가 이 보드를 비출 때 찾는 표시
           data-guide-target="door-notes"
           aria-label={
-            unchecked.length > 0
-              ? `${BOARD_TITLE} 열기, 확인 전 메모 ${unchecked.length}개`
+            recent > 0
+              ? `${BOARD_TITLE} 열기, 새 글과 댓글 ${recent}개`
               : `${BOARD_TITLE} 열기`
           }
           className="pointer-events-auto absolute top-20 right-3 left-[26px] flex h-36 max-h-[calc(100%-96px)] flex-col rounded-sm border-2 border-[#C9CED8] bg-white px-1.5 pt-0.5 pb-1 text-left shadow-[0_1px_3px_rgba(31,26,46,0.12)] active:bg-gray-50"
@@ -285,8 +582,8 @@ const DoorNotes: React.FC = () => {
             className="relative block border-b border-gray-200 pb-0.5 text-center text-[9px] leading-[12px] font-bold text-[#56607A]"
           >
             {BOARD_TITLE}
-            {/* 확인 전 메모가 있으면 제목 줄 오른쪽에 작은 알림 종과 수를 둔다 (제목 줄 높이에 맞춰 세로 가운데) */}
-            {unchecked.length > 0 && (
+            {/* 가족이 새로 쓴 글이나 댓글이 있으면 제목 줄 오른쪽에 작은 알림 종과 수를 둔다 (제목 줄 높이에 맞춰 세로 가운데) */}
+            {recent > 0 && (
               <span className="absolute top-0 right-0.5 flex h-3 items-center">
                 <BellIcon
                   size={10}
@@ -295,12 +592,12 @@ const DoorNotes: React.FC = () => {
                   fillOpacity={0.15}
                 />
                 <span className="absolute -top-px -right-0.5 flex h-[7px] min-w-[7px] origin-center scale-90 items-center justify-center rounded-full bg-[#E5484D] px-[1.5px] text-[5px] leading-none font-bold text-white">
-                  {unchecked.length}
+                  {recent}
                 </span>
               </span>
             )}
           </span>
-          {/* 체크박스 목록을 왼쪽 위부터 채우고, 왼쪽 칸이 차면 가운데 구분선 너머 오른쪽 칸으로 넘어간다
+          {/* 글 목록을 왼쪽 위부터 채우고, 왼쪽 칸이 차면 가운데 구분선 너머 오른쪽 칸으로 넘어간다
               폭 320px 이하 휴대폰에서는 보드가 좁아 구분선 없이 한 칸으로, 줄마다 가운데 정렬한다 (2026-11-22) */}
           <span
             aria-hidden
@@ -338,22 +635,16 @@ const DoorNotes: React.FC = () => {
                   key={note.id}
                   className="flex break-inside-avoid items-center gap-[3px] max-[320px]:justify-center"
                 >
-                  <span
-                    className={`h-[6px] w-[6px] shrink-0 rounded-[1px] border ${
-                      note.checked
-                        ? 'border-gray-400 bg-gray-400'
-                        : 'border-gray-500 bg-white'
-                    }`}
-                  />
-                  <span
-                    className={`min-w-0 truncate text-[7px] leading-[10px] ${
-                      note.checked
-                        ? 'text-gray-400 line-through'
-                        : 'text-gray-700'
-                    }`}
-                  >
+                  <span className="h-[3px] w-[3px] shrink-0 rounded-full bg-gray-500" />
+                  <span className="min-w-0 truncate text-[7px] leading-[10px] text-gray-700">
                     {note.text}
                   </span>
+                  {/* 댓글이 달린 글은 옆에 작은 수를 붙인다 */}
+                  {note.comments.length > 0 && (
+                    <span className="shrink-0 text-[6px] leading-[10px] font-semibold text-[#6B46C1]">
+                      +{note.comments.length}
+                    </span>
+                  )}
                 </span>
               ))
             )}
@@ -363,6 +654,7 @@ const DoorNotes: React.FC = () => {
       <NotesBoard
         isOpen={isOpen}
         notes={notes}
+        myUserId={myUserId}
         onClose={() => setIsOpen(false)}
       />
     </>

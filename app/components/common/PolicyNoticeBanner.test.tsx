@@ -29,18 +29,18 @@ describe('policyNoticeVersion', () => {
     expect(
       policyNoticeVersion(undefined, at('2026-11-16T09:00:00+09:00')),
     ).toBe('2026-12-01');
-    // 다시 동의받지 않는 개정은 시행 뒤 7일까지 알리고 그 뒤에는 알리지 않는다
+    // 다시 동의받지 않는 개정은 가장 최근 것을 시행 뒤 7일까지 알리고 그 뒤에는 알리지 않는다
     expect(
       policyNoticeVersion(undefined, at('2026-12-03T09:00:00+09:00')),
-    ).toBe('2026-12-01');
+    ).toBe('2026-12-02');
     expect(
-      policyNoticeVersion(undefined, at('2026-12-08T09:00:00+09:00')),
+      policyNoticeVersion(undefined, at('2026-12-10T09:00:00+09:00')),
     ).toBeNull();
   });
 
   it('닫은 버전은 쿠키 기록을 보고 처음부터 빼고 그린다', () => {
     expect(
-      policyNoticeVersion('2026-12-01', at('2026-12-03T09:00:00+09:00')),
+      policyNoticeVersion('2026-12-02', at('2026-12-03T09:00:00+09:00')),
     ).toBeNull();
   });
 });

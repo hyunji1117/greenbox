@@ -20,3 +20,7 @@ export async function boardGuard(params: Promise<{ id: string }>) {
   if (!(await isBoardEnabled(id.data))) return { response: notFound() };
   return { userId, fridgeId: id.data };
 }
+
+// 글과 댓글 번호 (숫자만). 아니면 null
+export const idOf = (value: string) =>
+  /^\d{1,18}$/.test(value) ? value : null;

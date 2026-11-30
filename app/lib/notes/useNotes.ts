@@ -1,7 +1,8 @@
 'use client';
 // app/lib/notes/useNotes.ts
-// 가족 게시판 조회와 쓰기, 확인, 지우기 (화면용)
-// 가족이 쓴 메모가 바로 보이도록 화면에 돌아올 때마다 다시 읽는다 (기본 동작)
+// 가족 게시판(알림장) 조회와 글, 댓글 쓰기, 고치기, 지우기 (화면용)
+// 가족이 쓴 글이 바로 보이도록 화면에 돌아올 때마다 다시 읽는다 (기본 동작)
+// 댓글을 달고 고치고 지우면 서버가 바뀐 글 전체를 돌려주어 그 글만 바꿔 끼운다
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -24,14 +25,11 @@ export function useNotes(enabled: boolean) {
   });
 }
 
-// 확인하지 않은 메모를 먼저, 그 안에서는 새 메모부터 (서버와 같은 순서)
+// 새 글부터 (서버와 같은 순서)
 export function sortNotes(notes: Note[]): Note[] {
-  return [...notes].sort((a, b) => {
-    const checked = Number(Boolean(a.checked)) - Number(Boolean(b.checked));
-    return checked !== 0
-      ? checked
-      : b.createdAt.getTime() - a.createdAt.getTime();
-  });
+  return [...notes].sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+  );
 }
 
 function useNotesCache() {
@@ -41,7 +39,9 @@ function useNotesCache() {
     queryClient.setQueryData<Note[]>(noteKeys.list(fridgeId), notes =>
       sortNotes(change(notes ?? [])),
     );
-  return { fridgeId, update };
+  const replace = (note: Note) =>
+    update(notes => notes.map(n => (n.id === note.id ? note : n)));
+  return { fridgeId, update, replace };
 }
 
 export function useCreateNote() {
@@ -59,17 +59,17 @@ export function useCreateNote() {
   });
 }
 
-export function useCheckNote() {
-  const { fridgeId, update } = useNotesCache();
+export function useEditNote() {
+  const { fridgeId, replace } = useNotesCache();
   return useMutation({
-    mutationFn: (input: { id: string; checked: boolean }) =>
+    mutationFn: (input: { id: string; text: string }) =>
       apiFetch(`${notesUrl(fridgeId)}/${input.id}`, NoteSchema, {
         method: 'PATCH',
-        body: { checked: input.checked },
+        body: { text: input.text },
       }),
     onSuccess: note => {
-      update(notes => notes.map(n => (n.id === note.id ? note : n)));
-      track('board_note_checked', { checked: note.checked !== null });
+      replace(note);
+      track('board_note_edited');
     },
   });
 }
@@ -84,6 +84,53 @@ export function useDeleteNote() {
     onSuccess: (_, id) => {
       update(notes => notes.filter(n => n.id !== id));
       track('board_note_deleted');
+    },
+  });
+}
+
+export function useAddComment() {
+  const { fridgeId, replace } = useNotesCache();
+  return useMutation({
+    mutationFn: (input: { noteId: string; text: string }) =>
+      apiFetch(`${notesUrl(fridgeId)}/${input.noteId}/comments`, NoteSchema, {
+        method: 'POST',
+        body: { text: input.text },
+      }),
+    onSuccess: note => {
+      replace(note);
+      track('board_comment_created');
+    },
+  });
+}
+
+export function useEditComment() {
+  const { fridgeId, replace } = useNotesCache();
+  return useMutation({
+    mutationFn: (input: { noteId: string; commentId: string; text: string }) =>
+      apiFetch(
+        `${notesUrl(fridgeId)}/${input.noteId}/comments/${input.commentId}`,
+        NoteSchema,
+        { method: 'PATCH', body: { text: input.text } },
+      ),
+    onSuccess: note => {
+      replace(note);
+      track('board_comment_edited');
+    },
+  });
+}
+
+export function useDeleteComment() {
+  const { fridgeId, replace } = useNotesCache();
+  return useMutation({
+    mutationFn: (input: { noteId: string; commentId: string }) =>
+      apiFetch(
+        `${notesUrl(fridgeId)}/${input.noteId}/comments/${input.commentId}`,
+        NoteSchema,
+        { method: 'DELETE' },
+      ),
+    onSuccess: note => {
+      replace(note);
+      track('board_comment_deleted');
     },
   });
 }

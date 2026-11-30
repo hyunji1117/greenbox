@@ -1,48 +1,44 @@
 // app/api/fridges/[id]/notes/[noteId]/route.ts
-// 가족 게시판 메모 하나: 확인(줄 긋기)과 확인 풀기, 지우기. 가족 누구나 할 수 있다
-// 지우기는 확인된 메모만 된다 (확인 전 메모를 실수로 지우지 않게. 화면도 확인된 메모에만 지우기를 둔다)
+// 알림장 글 하나: 고치기(쓴 사람만)와 지우기(가족 누구나). 지우면 댓글도 함께 지워진다 (2026-11-30)
 
 import { NextResponse } from 'next/server';
 import { invalidRequest, notFound } from '@/app/api/items/guard';
-import { deleteCheckedNote, setNoteChecked } from '@/app/lib/notes/store';
-import { CheckNoteSchema } from '@/app/lib/schemas/notes';
-import { boardGuard } from '../guard';
+import { deleteNote, updateNoteText } from '@/app/lib/notes/store';
+import { UpdateNoteSchema } from '@/app/lib/schemas/notes';
+import { boardGuard, idOf } from '../guard';
 
 type Params = { params: Promise<{ id: string; noteId: string }> };
-
-const noteIdOf = async (params: Params['params']) => {
-  const { noteId } = await params;
-  return /^\d{1,18}$/.test(noteId) ? noteId : null;
-};
 
 export async function PATCH(request: Request, { params }: Params) {
   const { response, userId, fridgeId } = await boardGuard(params);
   if (response) return response;
-  const noteId = await noteIdOf(params);
+  const noteId = idOf((await params).noteId);
   if (!noteId) return notFound();
-  const parsed = CheckNoteSchema.safeParse(
+  const parsed = UpdateNoteSchema.safeParse(
     await request.json().catch(() => null),
   );
   if (!parsed.success) return invalidRequest(parsed.error);
-  const note = await setNoteChecked(
+  const result = await updateNoteText(
     fridgeId,
     noteId,
     userId,
-    parsed.data.checked,
+    parsed.data.text,
   );
-  return note
-    ? NextResponse.json(note, {
-        headers: { 'Cache-Control': 'private, no-store' },
-      })
-    : notFound();
+  if (result === 'not_found') return notFound();
+  if (result === 'not_author') {
+    return NextResponse.json({ error: 'not_author' }, { status: 403 });
+  }
+  return NextResponse.json(result, {
+    headers: { 'Cache-Control': 'private, no-store' },
+  });
 }
 
 export async function DELETE(_request: Request, { params }: Params) {
   const { response, fridgeId } = await boardGuard(params);
   if (response) return response;
-  const noteId = await noteIdOf(params);
+  const noteId = idOf((await params).noteId);
   if (!noteId) return notFound();
-  return (await deleteCheckedNote(fridgeId, noteId))
+  return (await deleteNote(fridgeId, noteId))
     ? new NextResponse(null, { status: 204 })
-    : NextResponse.json({ error: 'not_checked' }, { status: 409 });
+    : notFound();
 }

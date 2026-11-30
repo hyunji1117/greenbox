@@ -1,18 +1,13 @@
 // app/api/fridges/[id]/notes/route.ts
-// 가족 게시판: 메모 목록과 새 메모. 구성원만 쓸 수 있고, 선반 보기 베타가 켜진 냉장고에서만 연다
-// 새 메모는 다른 가족에게 알린다 (알림을 끈 사람 빼고, 같은 냉장고에서 5분 안에 이어 쓴 메모는 한 번만)
+// 가족 게시판(알림장): 글 목록과 새 글. 구성원만 쓸 수 있고, 선반 보기 베타가 켜진 냉장고에서만 연다
+// 새 글은 다른 가족에게 알린다 (알림을 끈 사람 빼고, 같은 냉장고에서 5분 안에 이어 쓴 글과 댓글은 한 번만)
 
 import { NextResponse } from 'next/server';
 import { invalidRequest } from '@/app/api/items/guard';
-import { getNamesForNotice } from '@/app/lib/fridges/sharing';
-import {
-  claimNoteRecipients,
-  createNote,
-  listNotes,
-} from '@/app/lib/notes/store';
-import { sendPushToUsers } from '@/app/lib/push/sendToUsers';
+import { createNote, listNotes } from '@/app/lib/notes/store';
 import { CreateNoteSchema } from '@/app/lib/schemas/notes';
 import { boardGuard } from './guard';
+import { notifyBoard } from './notify';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 type Params = { params: Promise<{ id: string }> };
@@ -35,23 +30,6 @@ export async function POST(request: Request, { params }: Params) {
   if (note === 'full') {
     return NextResponse.json({ error: 'board_full' }, { status: 409 });
   }
-
-  // 알림이 실패해도 메모는 남았으므로 응답은 그대로 보낸다
-  try {
-    const recipients = await claimNoteRecipients(fridgeId, userId);
-    if (recipients.length > 0) {
-      const { fridgeName, userName } = await getNamesForNotice(
-        fridgeId,
-        userId,
-      );
-      await sendPushToUsers(recipients, {
-        title: `${fridgeName} 게시판`,
-        body: `${userName}: ${note.text}`,
-        url: '/?tab=fridge',
-      });
-    }
-  } catch (error) {
-    console.error('[notes] 알림 실패', error);
-  }
+  await notifyBoard(fridgeId, userId, name => `${name}: ${note.text}`);
   return NextResponse.json(note, { status: 201, headers: NO_STORE });
 }

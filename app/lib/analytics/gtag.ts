@@ -101,10 +101,15 @@ type EventParams = {
   // 단위 고르기. suggested: 이름으로 추천한 단위를 그대로 골랐는지
   item_unit_set: { unit: string; suggested: boolean };
   // 가족 게시판. 메모 글은 보내지 않고 글자 수와 개수만 보낸다
-  board_opened: { count: number; unchecked: number };
+  // recent: 최근 하루 안에 가족이 새로 쓴 글과 댓글 수 (2026-11-30, 확인 전 메모 수 대신)
+  board_opened: { count: number; recent: number };
   board_note_created: { length: number };
-  board_note_checked: { checked: boolean };
+  // 알림장: 체크리스트 대신 글과 댓글 (2026-11-30). 확인(줄 긋기)은 없어짐
+  board_note_edited: undefined;
   board_note_deleted: undefined;
+  board_comment_created: undefined;
+  board_comment_edited: undefined;
+  board_comment_deleted: undefined;
   // method: 버튼으로 열고 닫았는지, 냉장고 위에서 밀었는지, 화면 끝에서 밀었는지(닫기만)
   fridge_doors_opened: { method: 'button' | 'swipe' };
   fridge_doors_closed: { method: 'button' | 'swipe' | 'edge' };
