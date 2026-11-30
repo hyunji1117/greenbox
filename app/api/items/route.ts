@@ -2,6 +2,7 @@
 // 냉장고 품목 목록 조회와 등록. 어느 냉장고인지는 요청마다 밝히고, 서버가 구성원인지 확인한다
 
 import { NextResponse } from 'next/server';
+import { recordFoodNames } from '@/app/lib/foods/misses';
 import { recommendedExpiryDate } from '@/app/lib/items/storageGuide';
 import { koreaClock } from '@/app/lib/notifications/schedule';
 import { createItem, listItems } from '@/app/lib/items/store';
@@ -67,5 +68,9 @@ export async function POST(request: Request) {
     if (slot !== 'ok') return shelfConflict(slot);
   }
   const item = await createItem(fridgeId, userId, { ...input, expiryDate });
+  // 그림이 없는 이름이면 누가 넣었는지 없이 모은다 (매일 운영 메일). 실패해도 넣기는 그대로 성공
+  await recordFoodNames([item.name]).catch(error =>
+    console.error('그림 없는 식재료 이름 기록 실패', error),
+  );
   return NextResponse.json(item, { status: 201, headers: NO_STORE });
 }

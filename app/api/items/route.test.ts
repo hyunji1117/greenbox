@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   createItem: vi.fn(),
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
+  recordFoodNames: vi.fn(),
   addComment: vi.fn(),
   updateComment: vi.fn(),
   isShelfViewOn: vi.fn(),
@@ -32,6 +33,9 @@ vi.mock('@/app/lib/shelves/store', async importOriginal => ({
   ...(await importOriginal<typeof import('@/app/lib/shelves/store')>()),
   isShelfViewOn: mocks.isShelfViewOn,
   shelfSlotState: mocks.shelfSlotState,
+}));
+vi.mock('@/app/lib/foods/misses', () => ({
+  recordFoodNames: mocks.recordFoodNames,
 }));
 vi.mock('@/app/lib/items/store', async importOriginal => ({
   ...(await importOriginal<typeof import('@/app/lib/items/store')>()),
@@ -78,6 +82,7 @@ beforeEach(() => {
     consentVersion: currentPolicyVersion(),
     user: { id: '7' },
   });
+  mocks.recordFoodNames.mockResolvedValue(0);
   // 기본은 냉장고 5번의 구성원
   mocks.getFridgeRole.mockImplementation(async (_userId, fridgeId) =>
     fridgeId === '5' ? 'owner' : null,
