@@ -54,6 +54,11 @@ export async function startGoogleLogin(): Promise<void> {
   await signIn('google', { redirectTo: '/' });
 }
 
+// 계정 삭제 페이지: 로그인하지 않았으면 구글로 이동하고, 돌아오면 같은 페이지에서 바로 지운다
+export async function startDeleteAccountLogin(): Promise<void> {
+  await signIn('google', { redirectTo: '/account/delete' });
+}
+
 // 동의 화면: 현재 방침에 동의하고 앱으로 들어간다
 // 가입 전이면 이때 처음으로 회원, 구글 계정 연결, 동의 기록을 함께 저장한다 (= 가입)
 export async function agreeToCurrentPolicy(

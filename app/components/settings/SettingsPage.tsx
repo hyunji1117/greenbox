@@ -211,6 +211,13 @@ const SettingsPage: React.FC<SettingsPageProps> = ({ isOpen, onClose }) => {
               <LogOut size={16} />
               {isLoggingOut ? '로그아웃 중...' : '로그아웃'}
             </button>
+            {/* 구글 플레이 계정 삭제 정책: 앱 안에서 지우는 길. 앱과 웹이 같은 페이지를 쓴다 (2026-11-30) */}
+            <a
+              href="/account/delete"
+              className="mx-auto block w-fit px-3 py-2 text-sm text-gray-500 underline-offset-2 hover:underline"
+            >
+              계정 삭제
+            </a>
           </>
         )}
         {activeSection === 'settings' && (
