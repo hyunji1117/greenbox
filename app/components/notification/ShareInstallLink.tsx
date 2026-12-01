@@ -6,7 +6,7 @@ import { track } from '@/app/lib/analytics/gtag';
 
 export const ShareInstallLink = () => {
   const [copied, setCopied] = useState(false);
-  const shareUrl = 'https://greenbox-seven.vercel.app/install';
+  const shareUrl = 'https://ourfridge-greenbox.com/install';
   const shareText = '앱을 설치하고 우리집 냉장고를 관리해보세요!';
 
   const handleShare = async () => {

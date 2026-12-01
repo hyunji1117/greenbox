@@ -40,7 +40,7 @@ jobs:
       - name: 요약 알림 발송 API 호출
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          APP_URL: ${{ vars.APP_URL || 'https://greenbox-seven.vercel.app' }}
+          APP_URL: ${{ vars.APP_URL || 'https://ourfridge-greenbox.com' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
             echo "::error::저장소 비밀값 CRON_SECRET이 없습니다"
@@ -77,7 +77,7 @@ jobs:
         if: always()
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          APP_URL: ${{ vars.APP_URL || 'https://greenbox-seven.vercel.app' }}
+          APP_URL: ${{ vars.APP_URL || 'https://ourfridge-greenbox.com' }}
           # 수동 실행에서 "지금 보내기"를 골랐을 때만 붙는다 (예약 실행은 늘 빈 값)
           NOW_QUERY: ${{ inputs.send_feedback_now && '?now=1' || '' }}
         run: |
@@ -106,7 +106,7 @@ jobs:
         if: always()
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
-          APP_URL: ${{ vars.APP_URL || 'https://greenbox-seven.vercel.app' }}
+          APP_URL: ${{ vars.APP_URL || 'https://ourfridge-greenbox.com' }}
           NOW_QUERY: ${{ inputs.send_ops_now && '?now=1' || '' }}
         run: |
           status=$(curl -sS -o ops.json -w '%{http_code}' --max-time 120 \

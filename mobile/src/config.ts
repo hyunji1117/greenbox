@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 export const WEB_URL: string =
   process.env.EXPO_PUBLIC_WEB_URL ||
   (Constants.expoConfig?.extra?.webUrl as string | undefined) ||
-  'https://greenbox-seven.vercel.app';
+  'https://ourfridge-greenbox.com';
 
 export const WEB_ORIGIN = new URL(WEB_URL).origin;
 

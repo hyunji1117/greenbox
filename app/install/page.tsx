@@ -8,7 +8,7 @@ export default function InstallPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gray-50">
       <PWAInstallQR
-        appUrl="https://greenbox-seven.vercel.app/"
+        appUrl="https://ourfridge-greenbox.com/"
         appName={APP_NAME}
         showInstructions={true}
       />

@@ -1,6 +1,7 @@
 // app/privacy/versions/Policy20261202.tsx
 // 2026-12-02 시행 개인정보처리방침 (다시 동의받지 않는 변경)
 // 바뀐 점: 알림장(냉장고 문 게시판)이 체크리스트에서 글과 댓글로 바뀜. 확인한 사람은 더 저장하지 않음 (0023)
+//          계정 삭제 주소를 서비스 도메인(ourfridge-greenbox.com)으로 바꿈 (예전 주소는 새 주소로 이어짐)
 // 바뀐 문장에는 들어온 방침 버전을 적어 둔다. 동의 화면에서 열면 마지막으로 동의한 뒤 바뀐 문장이 빨간색으로 보인다
 
 import type React from 'react';
@@ -347,7 +348,7 @@ export default function Policy20261202({ changedSince }: PolicyBodyProps) {
         <p>
           <M since="2026-12-01">
             회원 탈퇴는 앱의 마이 &gt; 계정 &gt; 계정 삭제, 또는 웹의
-            greenbox-seven.vercel.app/account/delete 에서 직접 할 수 있으며,
+            ourfridge-greenbox.com/account/delete 에서 직접 할 수 있으며,
           </M>{' '}
           같은 이메일로도 요청할 수 있습니다.
         </p>

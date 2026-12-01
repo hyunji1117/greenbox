@@ -8,7 +8,7 @@
 
 **가족이 함께 쓰는 냉장고에 무엇이 어디에 얼마나 남았는지 보여 주는 PWA**
 
-[서비스 열기](https://greenbox-seven.vercel.app) | [결정 기록](docs/decisions) | [최근 PR](https://github.com/hyunji1117/greenbox/pulls?q=is%3Apr+is%3Amerged)
+[서비스 열기](https://ourfridge-greenbox.com) | [결정 기록](docs/decisions) | [최근 PR](https://github.com/hyunji1117/greenbox/pulls?q=is%3Apr+is%3Amerged)
 
 </div>
 

@@ -1,6 +1,6 @@
 # 우리집 냉장고 앱 (Expo)
 
-운영 웹앱(https://greenbox-seven.vercel.app)을 웹뷰로 여는 모바일 앱입니다. 결정 기록: `docs/decisions/0011-mobile-webview-shell.md`
+운영 웹앱(https://ourfridge-greenbox.com)을 웹뷰로 여는 모바일 앱입니다. 결정 기록: `docs/decisions/0011-mobile-webview-shell.md`
 
 ## 실행 (개발)
 
