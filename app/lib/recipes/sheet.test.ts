@@ -8,8 +8,8 @@ import { cutSheet, findLayout } from './sheet';
 const W = 1024;
 const H = 1536;
 
-// 시험 그림과 같은 자리에 흰 줄이 있는 흑백 그림을 만든다
-// 완성 사진 0~662, 흰 줄 663~668, 단계 칸 두 줄 사이 1042~1049, 세 열 사이 340~346 / 679~686
+// 시험 그림(2026-12-05, 2열 x 3줄)과 같은 자리에 흰 줄이 있는 흑백 그림을 만든다
+// 완성 사진 0~508, 흰 줄 509~515, 단계 칸 줄 사이 835~840 / 1159~1165, 두 열 사이 509~515
 function grayWithGutters(): Uint8Array {
   const gray = new Uint8Array(W * H).fill(90);
   const fillRows = (y0: number, y1: number) => {
@@ -19,10 +19,10 @@ function grayWithGutters(): Uint8Array {
     for (let y = y0; y < H; y++)
       for (let x = x0; x <= x1; x++) gray[y * W + x] = 255;
   };
-  fillRows(663, 668);
-  fillRows(1042, 1049);
-  fillCols(340, 346, 669);
-  fillCols(679, 686, 669);
+  fillRows(509, 515);
+  fillRows(835, 840);
+  fillRows(1159, 1165);
+  fillCols(509, 515, 516);
   // 그림 안의 짧은 흰 줄(흰 그릇 테두리 같은 것)은 칸 사이로 보지 않는다
   fillRows(300, 301);
   return gray;
@@ -38,13 +38,13 @@ describe('findLayout', () => {
   it('흰 줄을 찾아 완성 사진과 단계 칸 경계를 정한다', () => {
     const layout = findLayout(grayWithGutters(), W, H);
     expect(layout).toEqual({
-      heroEnd: 663,
-      gridTop: 669,
-      rowGap: { start: 1042, end: 1049 },
-      colGaps: [
-        { start: 340, end: 346 },
-        { start: 679, end: 686 },
+      heroEnd: 509,
+      gridTop: 516,
+      rowGaps: [
+        { start: 835, end: 840 },
+        { start: 1159, end: 1165 },
       ],
+      colGaps: [{ start: 509, end: 515 }],
       fallback: false,
     });
   });
@@ -52,13 +52,14 @@ describe('findLayout', () => {
   it('흰 줄이 없으면 고정 비율로 자른다', () => {
     const layout = findLayout(new Uint8Array(W * H).fill(90), W, H);
     expect(layout.fallback).toBe(true);
-    expect(layout.heroEnd).toBe(Math.round(H * 0.44));
-    expect(layout.colGaps[0].start).toBe(Math.round(W / 3));
+    expect(layout.heroEnd).toBe(Math.round(H * 0.375));
+    expect(layout.rowGaps).toHaveLength(2);
+    expect(layout.colGaps.map(g => g.start)).toEqual([W / 2]);
   });
 });
 
 describe('cutSheet', () => {
-  it('완성 사진과 단계 6칸을 webp로 잘라 낸다', async () => {
+  it('완성 사진과 단계 6칸을 webp로 잘라 내고, 단계 칸은 폭 1024까지 키운다', async () => {
     const pieces = await cutSheet(await pngFrom(grayWithGutters()), 6);
     expect(pieces.map(p => p.slot)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     const sizes = await Promise.all(
@@ -67,11 +68,12 @@ describe('cutSheet', () => {
         return [meta.format, meta.width, meta.height];
       }),
     );
-    // 경계에서 4px 안쪽으로 자른다
-    expect(sizes[0]).toEqual(['webp', 1024, 659]);
-    expect(sizes[1]).toEqual(['webp', 336, 365]);
-    expect(sizes[2]).toEqual(['webp', 324, 365]);
-    expect(sizes[6]).toEqual(['webp', 333, 482]);
+    // 경계에서 4px 안쪽으로 자른다. 완성 사진은 이미 폭 1024라 그대로
+    expect(sizes[0]).toEqual(['webp', 1024, 505]);
+    // 단계 칸(505 x 311, 504 x 311 ...)은 비율을 지켜 폭 1024로
+    expect(sizes[1]).toEqual(['webp', 1024, 631]);
+    expect(sizes[2]).toEqual(['webp', 1024, 632]);
+    expect(sizes[6]).toEqual(['webp', 1024, 744]);
   });
 
   it('단계가 적으면 남는 칸은 버린다', async () => {

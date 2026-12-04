@@ -5,7 +5,8 @@
 // "빠른 일상 이미지 생성"용 모델
 const MODEL = 'gpt-image-2.6-flare';
 
-// 한 장에 그리는 단계 칸 수 (3열 x 2줄). 레시피 단계는 6개까지라 칸이 딱 맞는다
+// 한 장에 그리는 단계 칸 수 (2열 x 3줄). 레시피 단계는 6개까지라 칸이 딱 맞는다
+// 3열이면 칸 폭이 약 330px라 폰 화면에서 흐려 보여, 2열(약 500px)로 그린다 (2026-12-05)
 export const SHEET_PANELS = 6;
 
 export type ImageResult =
@@ -13,8 +14,9 @@ export type ImageResult =
   | { status: 'unavailable' }
   | { status: 'failed' };
 
+// 재료를 줄 맞춰 고르게 늘어놓으면 징그럽게 보여, 집에서 폰으로 찍은 평범한 요리 사진처럼 그린다 (2026-12-05)
 const STYLE =
-  'Realistic home-cooking photo, sharp focus, fine food texture, soft natural light, simple Korean home kitchen, no text, no words, no numbers, no letters, no logos, no people faces';
+  'Candid smartphone photo taken by a home cook while cooking, like an everyday Korean recipe blog photo. Natural and imperfect: ingredients piled, overlapping and scattered unevenly, uneven cut sizes, food mixed together in the pan, a little sauce or oil, slightly off-center framing. Not styled, not symmetrical, never in neat rows or evenly spaced. Sharp focus, soft natural light, simple Korean home kitchen, no text, no words, no numbers, no letters, no logos, no people, no hands, no fingers';
 
 // 완성 사진과 단계 그림을 세로로 긴 한 장에 함께 그린다 (서버에서 잘라 쓴다)
 // 레시피 하나에 그림 호출이 1번으로 끝나 비용 상한이 생긴다 (0016)
@@ -31,8 +33,9 @@ export function sheetPrompt(
   return [
     `${STYLE}.`,
     'One tall image split into a strict grid with straight, even white gutters about 16px wide. All 6 bottom panels have exactly the same size. Same kitchen, cookware and light in every part.',
-    `TOP HALF, full width (landscape 4:3): the finished dish "${title}" plated in a simple bowl, made with ${ingredientNames.join(', ')}. Appetizing, close-up, 45-degree angle.`,
-    `BOTTOM HALF: exactly 6 equal panels, 3 columns x 2 rows, read left to right then top to bottom. Each panel is a close-up of ONE action only for "${title}", filling the panel, plain uncluttered background, only the pan, cutting board or bowl and hands:`,
+    `TOP PART, full width, wide landscape 16:9, about the top 37% of the image: the finished dish "${title}" served casually in a simple bowl, made with ${ingredientNames.join(', ')}. Appetizing, close-up, 45-degree angle.`,
+    // 손은 손가락 수나 칼 잡는 모양이 어색하게 나와, 사람 없이 재료와 도구만 그린다 (2026-12-05)
+    `BOTTOM PART: exactly 6 equal landscape panels, 2 columns x 3 rows, read left to right then top to bottom. Each panel shows the result of ONE step for "${title}", filling the panel, plain uncluttered background, only the food with the pan, cutting board, bowl or a utensil resting on its own. Absolutely no hands or people in any panel:`,
     ...panels,
   ].join('\n');
 }

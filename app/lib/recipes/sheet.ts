@@ -1,7 +1,8 @@
 // app/lib/recipes/sheet.ts
 // 한 장으로 그린 레시피 그림을 완성 사진 1개 + 단계 그림 6개로 자른다 (서버 전용)
-// 위쪽 절반은 완성 사진, 아래쪽은 3열 x 2줄 단계 칸이고 사이는 흰 줄이다 (generateImage.sheetPrompt)
-// AI가 흰 줄 위치와 두 줄 높이를 똑같이 맞추지 않아, 흰 줄을 찾아 자르고 못 찾으면 고정 비율로 자른다
+// 위쪽 약 37%는 완성 사진, 아래쪽은 2열 x 3줄 단계 칸이고 사이는 흰 줄이다 (generateImage.sheetPrompt)
+// AI가 흰 줄 위치와 줄 높이를 똑같이 맞추지 않아, 흰 줄을 찾아 자르고 못 찾으면 고정 비율로 자른다
+// 칸이 폰 화면 폭보다 작아 브라우저가 늘리면 흐려진다. 자를 때 미리 키우고 선명하게 한 번 다듬는다
 
 import sharp from 'sharp';
 
@@ -22,6 +23,15 @@ const MIN_GUTTER = 3;
 const INSET = 4;
 // 칸 안쪽 가장자리 근처의 흰 줄은 칸 사이가 아니다
 const EDGE = 100;
+// 단계 칸 배치
+const COLS = 2;
+const ROWS = 3;
+// 완성 사진 아래 흰 줄을 찾는 높이 범위. 완성 사진은 약 37%, 단계 첫 줄 아래 흰 줄은 약 58%
+const HERO_SEARCH: [number, number] = [0.25, 0.5];
+// 흰 줄을 못 찾았을 때 완성 사진 높이
+const HERO_SHARE = 0.375;
+// 자른 그림을 이 폭까지 키운다 (폰 화면 폭 x 화면 배율 정도)
+const TARGET_WIDTH = 1024;
 
 interface Gutter {
   start: number;
@@ -52,33 +62,35 @@ export interface SheetLayout {
   heroEnd: number;
   // 단계 칸 영역 시작 (흰 줄 끝 다음)
   gridTop: number;
-  // 단계 칸 두 줄 사이 흰 줄
-  rowGap: Gutter;
-  // 단계 칸 세 열 사이 흰 줄 두 개
-  colGaps: [Gutter, Gutter];
+  // 단계 칸 줄 사이 흰 줄 (ROWS - 1개)
+  rowGaps: Gutter[];
+  // 단계 칸 열 사이 흰 줄 (COLS - 1개)
+  colGaps: Gutter[];
   // 흰 줄을 못 찾아 고정 비율을 썼는지
   fallback: boolean;
 }
 
-// 흰 줄을 못 찾으면 고정 비율로 자른다 (메인 0~44%, 단계는 3등분 x 2등분). 그림이 안 나오는 일이 없게
+// 위치 하나에 폭 0인 경계
+const cut = (at: number): Gutter => ({ start: at, end: at - 1 });
+
+// 흰 줄을 못 찾으면 고정 비율로 자른다 (완성 사진 37.5%, 단계는 2등분 x 3등분). 그림이 안 나오는 일이 없게
 // 완성 사진 경계는 찾았으면 그것을 쓴다
 function fixedLayout(
   width: number,
   height: number,
-  heroEnd = Math.round(height * 0.44),
+  heroEnd = Math.round(height * HERO_SHARE),
   gridTop = heroEnd,
 ): SheetLayout {
-  const rowMid = Math.round(gridTop + (height - gridTop) / 2);
-  const col1 = Math.round(width / 3);
-  const col2 = Math.round((width * 2) / 3);
+  const rowHeight = (height - gridTop) / ROWS;
   return {
     heroEnd,
     gridTop,
-    rowGap: { start: rowMid, end: rowMid - 1 },
-    colGaps: [
-      { start: col1, end: col1 - 1 },
-      { start: col2, end: col2 - 1 },
-    ],
+    rowGaps: Array.from({ length: ROWS - 1 }, (_, i) =>
+      cut(Math.round(gridTop + rowHeight * (i + 1))),
+    ),
+    colGaps: Array.from({ length: COLS - 1 }, (_, i) =>
+      cut(Math.round((width * (i + 1)) / COLS)),
+    ),
     fallback: true,
   };
 }
@@ -100,34 +112,26 @@ export function findLayout(
     return white >= (y1 - y0) * WHITE_SHARE;
   };
 
-  // 완성 사진과 단계 칸의 경계: 높이 35%~65% 사이 첫 흰 가로줄
+  // 완성 사진과 단계 칸의 경계: HERO_SEARCH 높이 범위의 첫 흰 가로줄
   const split = findGutters(
-    Math.round(height * 0.35),
-    Math.round(height * 0.65),
+    Math.round(height * HERO_SEARCH[0]),
+    Math.round(height * HERO_SEARCH[1]),
     y => rowWhite(y),
   )[0];
   if (!split) return fixedLayout(width, height);
   const heroEnd = split.start;
   const gridTop = split.end + 1;
 
-  // 단계 칸 두 줄 사이: 단계 영역 위 +100 ~ 아래 -100 사이 첫 흰 가로줄
-  const rowGap = findGutters(gridTop + EDGE, height - EDGE, y =>
-    rowWhite(y),
-  )[0];
-  // 세 열 사이: 단계 영역에서 x 100 ~ 폭-100 사이 흰 세로줄 두 개
+  // 줄 사이: 단계 영역 위 +100 ~ 아래 -100 사이 흰 가로줄
+  const rowGaps = findGutters(gridTop + EDGE, height - EDGE, y => rowWhite(y));
+  // 열 사이: 단계 영역에서 x 100 ~ 폭-100 사이 흰 세로줄
   const colGaps = findGutters(EDGE, width - EDGE, x =>
     colWhite(x, gridTop, height),
   );
-  if (!rowGap || colGaps.length !== 2) {
+  if (rowGaps.length !== ROWS - 1 || colGaps.length !== COLS - 1) {
     return fixedLayout(width, height, heroEnd, gridTop);
   }
-  return {
-    heroEnd,
-    gridTop,
-    rowGap,
-    colGaps: [colGaps[0], colGaps[1]],
-    fallback: false,
-  };
+  return { heroEnd, gridTop, rowGaps, colGaps, fallback: false };
 }
 
 interface Box {
@@ -145,15 +149,14 @@ function cellBoxes(layout: SheetLayout, width: number, height: number): Box[] {
     width: Math.max(1, x1 - x0),
     height: Math.max(1, y1 - y0),
   });
-  const xs: [number, number][] = [
-    [0, layout.colGaps[0].start - INSET],
-    [layout.colGaps[0].end + 1 + INSET, layout.colGaps[1].start - INSET],
-    [layout.colGaps[1].end + 1 + INSET, width],
-  ];
-  const ys: [number, number][] = [
-    [layout.gridTop + INSET, layout.rowGap.start - INSET],
-    [layout.rowGap.end + 1 + INSET, height],
-  ];
+  // 경계 목록 사이사이 구간. 처음과 끝은 그림 가장자리
+  const spans = (gaps: Gutter[], from: number, to: number) => {
+    const starts = [from, ...gaps.map(g => g.end + 1 + INSET)];
+    const ends = [...gaps.map(g => g.start - INSET), to];
+    return starts.map((start, i): [number, number] => [start, ends[i]]);
+  };
+  const xs = spans(layout.colGaps, 0, width);
+  const ys = spans(layout.rowGaps, layout.gridTop + INSET, height);
   const hero = box(0, 0, width, layout.heroEnd - INSET);
   const steps = ys.flatMap(([y0, y1]) =>
     xs.map(([x0, x1]) => box(x0, y0, x1, y1)),
@@ -184,6 +187,13 @@ export async function cutSheet(
       mime: 'image/webp',
       content: await sharp(image)
         .extract(box)
+        // 작은 칸은 TARGET_WIDTH까지 키우고(lanczos), 늘리며 무뎌진 경계를 살짝 살린다
+        .resize(
+          box.width < TARGET_WIDTH
+            ? { width: TARGET_WIDTH, kernel: 'lanczos3' }
+            : undefined,
+        )
+        .sharpen({ sigma: 0.8 })
         .webp({ quality: 85, smartSubsample: true })
         .toBuffer(),
     })),
