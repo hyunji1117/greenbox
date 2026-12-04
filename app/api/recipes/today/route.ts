@@ -1,7 +1,8 @@
 // app/api/recipes/today/route.ts
 // 홈 카드의 오늘의 초간단 레시피
 // GET: 곧 먹어야 할 재료와 저장된 레시피만 알려 준다 (새로 만들지 않음, 비용 없음)
-// POST: 저장된 레시피가 없으면 새로 만든다 (사람마다 하루 횟수 제한)
+// POST: 저장된 레시피가 없으면 새로 만든다 (사람마다 하루, 한 달 횟수 제한)
+// 새로 만들 수 없으면(한도, AI 회사 장애) "한도 초과" 같은 말 없이, 곧 먹어야 할 재료가 겹치는 저장된 레시피를 보여 준다 (0017)
 
 import { NextResponse } from 'next/server';
 import {
@@ -10,16 +11,19 @@ import {
   requireFridgeMember,
   requireUser,
 } from '@/app/api/items/guard';
+import { checkLimit, limitFor, remainingNotice } from '@/app/lib/ai/limits';
+import type { ItemJson } from '@/app/lib/items/store';
 import { listItems } from '@/app/lib/items/store';
 import { generateRecipe } from '@/app/lib/recipes/generateRecipe';
 import {
-  countRecentGenerations,
+  countGenerations,
   findRecipeByKey,
+  findRecipeSharingIngredient,
   recordGeneration,
   saveRecipe,
 } from '@/app/lib/recipes/store';
 import {
-  DAILY_RECIPE_LIMIT,
+  CACHE_VERSION,
   isRecipeAvailable,
   pickIngredients,
   recipeCacheKey,
@@ -37,6 +41,27 @@ async function load(userId: string, fridgeId: string) {
   const { soon, otherNames } = pickIngredients(items);
   const fridgeNames = items.filter(i => !i.finished).map(i => i.name);
   return { soon, otherNames, fridgeNames };
+}
+
+// 새로 만들 수 없을 때: 재료가 겹치는 저장된 레시피, 없으면 화면이 부드러운 안내를 보이게 이유만 돌려준다
+// 429(한도)는 하루인지 한 달인지, 503은 AI 회사 장애나 결제 한도
+async function fallback(
+  reason: 'day' | 'month' | 'paused',
+  soon: ItemJson[],
+  fridgeNames: string[],
+) {
+  const similar = await findRecipeSharingIngredient(
+    CACHE_VERSION,
+    soon.map(i => i.name),
+  );
+  if (similar) {
+    return NextResponse.json(toRecipeJson(similar, fridgeNames, soon), {
+      headers: NO_STORE,
+    });
+  }
+  return reason === 'paused'
+    ? NextResponse.json({ error: 'paused' }, { status: 503 })
+    : NextResponse.json({ error: 'limited', period: reason }, { status: 429 });
 }
 
 export async function GET(request: Request) {
@@ -58,11 +83,13 @@ export async function GET(request: Request) {
     soonNames.length > 0
       ? await findRecipeByKey(recipeCacheKey(soonNames))
       : null;
+  const usage = await countGenerations(userId, 'recipe');
   return NextResponse.json(
     {
       available: true,
       soonNames,
       recipe: stored ? toRecipeJson(stored, fridgeNames, soon) : null,
+      remaining: remainingNotice(limitFor('recipe'), usage),
     },
     { headers: NO_STORE },
   );
@@ -95,16 +122,19 @@ export async function POST(request: Request) {
     });
   }
 
-  if ((await countRecentGenerations(userId, 'recipe')) >= DAILY_RECIPE_LIMIT) {
-    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
-  }
+  const limit = checkLimit(
+    limitFor('recipe'),
+    await countGenerations(userId, 'recipe'),
+  );
+  if (!limit.allowed) return fallback(limit.period, soon, fridgeNames);
   await recordGeneration(userId, 'recipe');
   const result = await generateRecipe(soonNames, otherNames);
-  if (result.status === 'unavailable') {
-    return NextResponse.json({ error: 'unavailable' }, { status: 503 });
-  }
-  if (result.status === 'failed') {
-    return NextResponse.json({ error: 'recipe_failed' }, { status: 502 });
+  if (result.status !== 'ok') {
+    // 키가 없어 꺼져 있는 것(unavailable)은 실패로 세지 않는다
+    if (result.status === 'failed') {
+      await recordGeneration(userId, 'recipe_failed');
+    }
+    return fallback('paused', soon, fridgeNames);
   }
   const saved = await saveRecipe(key, result.recipe);
   return NextResponse.json(toRecipeJson(saved, fridgeNames, soon), {

@@ -73,13 +73,31 @@ describe('POST /api/items/recognize', () => {
     expect((await post(photo)).status).toBe(502);
   });
 
-  it('한 사람이 한 시간에 30번을 넘게 보내면 막는다', async () => {
+  it('한 사람이 하루에 20번을 넘게 보내면 막는다', async () => {
     mocks.recognize.mockResolvedValue({ status: 'ok', items: [] });
-    for (let i = 0; i < 30; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       expect((await post(photo)).status).toBe(200);
     }
     expect((await post(photo)).status).toBe(429);
-    expect(mocks.recognize).toHaveBeenCalledTimes(30);
+    expect(mocks.recognize).toHaveBeenCalledTimes(20);
+  });
+
+  it('하루 한도는 환경변수로 줄일 수 있지만 20을 넘길 수는 없다', async () => {
+    mocks.recognize.mockResolvedValue({ status: 'ok', items: [] });
+    vi.stubEnv('VISION_DAILY_LIMIT', '2');
+    expect((await post(photo)).status).toBe(200);
+    expect((await post(photo)).status).toBe(200);
+    expect((await post(photo)).status).toBe(429);
+    userId += 1;
+    mocks.auth.mockResolvedValue({
+      registered: true,
+      consentVersion: currentPolicyVersion(),
+      user: { id: String(userId) },
+    });
+    vi.stubEnv('VISION_DAILY_LIMIT', '500');
+    for (let i = 0; i < 20; i += 1) await post(photo);
+    expect((await post(photo)).status).toBe(429);
+    vi.unstubAllEnvs();
   });
 });
 

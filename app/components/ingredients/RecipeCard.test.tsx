@@ -9,19 +9,35 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/app/lib/api/apiFetch';
 import { RECIPE_POLICY_VERSION } from '@/app/lib/consent/policies';
 
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn(), isPending: false }));
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  isPending: false,
+  error: null as unknown,
+  remaining: null as { period: 'day' | 'month'; count: number } | null,
+}));
 vi.mock('@/app/lib/recipes/useTodayRecipe', () => ({
   useTodayRecipe: () => ({
-    data: { available: true, soonNames: ['두부'], recipe: null },
+    data: {
+      available: true,
+      soonNames: ['두부'],
+      recipe: null,
+      remaining: mocks.remaining,
+    },
   }),
   useMakeRecipe: () => ({
     mutateAsync: mocks.mutateAsync,
     get isPending() {
       return mocks.isPending;
     },
-    isError: false,
+    get isError() {
+      return mocks.error !== null;
+    },
+    get error() {
+      return mocks.error;
+    },
   }),
 }));
 vi.mock('@/app/components/ingredients/RecipeSheet', () => ({
@@ -32,6 +48,8 @@ import RecipeCard, { RECIPE_AGREED_KEY } from './RecipeCard';
 
 beforeEach(() => {
   mocks.isPending = false;
+  mocks.error = null;
+  mocks.remaining = null;
   localStorage.clear();
   mocks.mutateAsync.mockReset();
   mocks.mutateAsync.mockResolvedValue(null);
@@ -78,5 +96,33 @@ describe('RecipeCard', () => {
     });
     expect(screen.getByRole('status').textContent).toContain('거의 다 됐어요');
     vi.useRealTimers();
+  });
+
+  it('한도의 80% 이상 썼을 때만 버튼 아래에 남은 횟수를 작게 보여 준다', () => {
+    const { rerender } = render(<RecipeCard />);
+    expect(screen.queryByText(/남았어요/)).toBeNull();
+    mocks.remaining = { period: 'month', count: 5 };
+    rerender(<RecipeCard />);
+    expect(screen.getByText('이번 달 5번 남았어요')).toBeTruthy();
+  });
+
+  it('새로 만들 수 없으면 한도 말 없이 부드럽게 알린다', () => {
+    mocks.error = new ApiError(429, '/api/recipes/today', {
+      error: 'limited',
+      period: 'day',
+    });
+    const { rerender } = render(<RecipeCard />);
+    expect(
+      screen.getByText('오늘은 여기까지 만들었어요. 내일 새로 만들어 드릴게요'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/한도|초과/)).toBeNull();
+
+    mocks.error = new ApiError(503, '/api/recipes/today', { error: 'paused' });
+    rerender(<RecipeCard />);
+    expect(
+      screen.getByText(
+        '지금은 새 레시피를 잠시 쉬어요. 조금 뒤 다시 만들어 드릴게요',
+      ),
+    ).toBeTruthy();
   });
 });

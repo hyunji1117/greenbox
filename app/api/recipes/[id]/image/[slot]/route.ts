@@ -5,13 +5,14 @@
 
 import { NextResponse } from 'next/server';
 import { notFound, requireUser } from '@/app/api/items/guard';
+import { checkLimit, limitFor } from '@/app/lib/ai/limits';
 import {
   generateSheetImage,
   sheetPrompt,
 } from '@/app/lib/recipes/generateImage';
 import { cutSheet } from '@/app/lib/recipes/sheet';
 import {
-  countRecentGenerations,
+  countGenerations,
   countRecipeImages,
   getRecipe,
   getRecipeImage,
@@ -20,7 +21,7 @@ import {
   type StoredRecipe,
   withRecipeImageLock,
 } from '@/app/lib/recipes/store';
-import { DAILY_IMAGE_LIMIT, isRecipeAvailable } from '@/app/lib/recipes/today';
+import { isRecipeAvailable } from '@/app/lib/recipes/today';
 import { RecipeImageSlotSchema } from '@/app/lib/schemas/recipe';
 
 const ID = /^\d{1,18}$/;
@@ -54,10 +55,12 @@ async function drawSheet(
     if ((await countRecipeImages(recipe.id)) >= 1 + recipe.steps.length) {
       return 'done' as const;
     }
+    const limit = checkLimit(
+      limitFor('image'),
+      await countGenerations(userId, 'image'),
+    );
     // 한도에 걸리면 화면은 그림 자리를 조용히 숨긴다
-    if ((await countRecentGenerations(userId, 'image')) >= DAILY_IMAGE_LIMIT) {
-      return 'rate_limited' as const;
-    }
+    if (!limit.allowed) return 'rate_limited' as const;
     // 한 장을 그림 1장으로 센다
     await recordGeneration(userId, 'image');
     const result = await generateSheetImage(
@@ -67,6 +70,9 @@ async function drawSheet(
         recipe.steps.map(s => s.text),
       ),
     );
+    if (result.status === 'failed') {
+      await recordGeneration(userId, 'image_failed');
+    }
     if (result.status !== 'ok') return result.status;
     const pieces = await cutSheet(result.content, recipe.steps.length);
     await saveRecipeImages(recipe.id, pieces);

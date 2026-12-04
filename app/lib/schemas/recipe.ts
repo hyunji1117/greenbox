@@ -22,13 +22,21 @@ export const RecipeSchema = z.object({
 });
 export type Recipe = z.infer<typeof RecipeSchema>;
 
-// 홈 카드: 쓸 수 있는지, 곧 먹어야 할 재료, 이미 만든 레시피
+// 한도의 80% 이상 썼을 때만 오는 남은 횟수 (하루와 한 달 중 덜 남은 쪽)
+export const RemainingSchema = z.object({
+  period: z.enum(['day', 'month']),
+  count: z.number().int(),
+});
+export type Remaining = z.infer<typeof RemainingSchema>;
+
+// 홈 카드: 쓸 수 있는지, 곧 먹어야 할 재료, 이미 만든 레시피, 남은 횟수
 export const TodayRecipeSchema = z.discriminatedUnion('available', [
   z.object({ available: z.literal(false) }),
   z.object({
     available: z.literal(true),
     soonNames: z.array(z.string()),
     recipe: RecipeSchema.nullable(),
+    remaining: RemainingSchema.nullable().optional(),
   }),
 ]);
 export type TodayRecipe = z.infer<typeof TodayRecipeSchema>;

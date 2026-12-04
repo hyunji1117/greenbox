@@ -14,12 +14,8 @@ import type { StoredRecipe } from '@/app/lib/recipes/store';
 export const MAX_SOON = 3;
 export const MAX_OTHER = 20;
 
-// 하루(24시간)에 새로 만들 수 있는 횟수. 저장된 레시피와 그림을 다시 보는 것은 세지 않는다
-export const DAILY_RECIPE_LIMIT = 5;
-export const DAILY_IMAGE_LIMIT = 20;
-
 // 레시피 모양이나 지시문을 바꾸면 올려서 예전 저장분을 다시 쓰지 않게 한다
-const CACHE_VERSION = 'v1';
+export const CACHE_VERSION = 'v1';
 
 // 개인정보처리방침에 레시피(품목 이름을 Anthropic, OpenAI로 보냄)가 들어간 버전(2026-11-09)이 시행되면 모두에게 연다
 // 시행 전에는 지정한 사람(운영자 테스트 계정)에게만 연다. 처음 만들거나 열 때 따로 동의를 받는다 (RecipeCard)

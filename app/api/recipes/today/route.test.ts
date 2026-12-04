@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   generateRecipe: vi.fn(),
   findRecipeByKey: vi.fn(),
   saveRecipe: vi.fn(),
-  countRecentGenerations: vi.fn(),
+  findRecipeSharingIngredient: vi.fn(),
+  countGenerations: vi.fn(),
   recordGeneration: vi.fn(),
 }));
 
@@ -29,7 +30,8 @@ vi.mock('@/app/lib/recipes/generateRecipe', () => ({
 vi.mock('@/app/lib/recipes/store', () => ({
   findRecipeByKey: mocks.findRecipeByKey,
   saveRecipe: mocks.saveRecipe,
-  countRecentGenerations: mocks.countRecentGenerations,
+  findRecipeSharingIngredient: mocks.findRecipeSharingIngredient,
+  countGenerations: mocks.countGenerations,
   recordGeneration: mocks.recordGeneration,
 }));
 
@@ -72,7 +74,8 @@ beforeEach(() => {
   mocks.getFridgeRole.mockResolvedValue('owner');
   mocks.listItems.mockResolvedValue([tofu]);
   mocks.findRecipeByKey.mockResolvedValue(null);
-  mocks.countRecentGenerations.mockResolvedValue(0);
+  mocks.findRecipeSharingIngredient.mockResolvedValue(null);
+  mocks.countGenerations.mockResolvedValue({ day: 0, month: 0 });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -117,6 +120,7 @@ describe('/api/recipes/today', () => {
       available: true,
       soonNames: ['두부'],
       recipe: null,
+      remaining: null,
     });
     expect(mocks.findRecipeByKey).toHaveBeenCalledWith(
       recipeCacheKey(['두부']),
@@ -133,10 +137,49 @@ describe('/api/recipes/today', () => {
     expect(mocks.recordGeneration).not.toHaveBeenCalled();
   });
 
-  it('하루 횟수를 넘으면 429이고 만들지 않는다', async () => {
-    mocks.countRecentGenerations.mockResolvedValue(5);
-    expect((await post()).status).toBe(429);
+  it('한도의 80% 이상 썼으면 GET에 남은 횟수를 알려 준다', async () => {
+    mocks.countGenerations.mockResolvedValue({ day: 8, month: 8 });
+    expect((await (await get()).json()).remaining).toEqual({
+      period: 'day',
+      count: 2,
+    });
+  });
+
+  it('하루나 한 달 한도에 걸리면 만들지 않고, 재료가 겹치는 저장된 레시피를 보여 준다', async () => {
+    mocks.countGenerations.mockResolvedValue({ day: 10, month: 10 });
+    mocks.findRecipeSharingIngredient.mockResolvedValue(stored);
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect((await res.json()).title).toBe('두부 부침');
+    expect(mocks.findRecipeSharingIngredient).toHaveBeenCalledWith('v1', [
+      '두부',
+    ]);
     expect(mocks.generateRecipe).not.toHaveBeenCalled();
+    expect(mocks.recordGeneration).not.toHaveBeenCalled();
+  });
+
+  it('겹치는 레시피도 없으면 429와 하루인지 한 달인지를 돌려준다', async () => {
+    mocks.countGenerations.mockResolvedValue({ day: 10, month: 10 });
+    let res = await post();
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'limited', period: 'day' });
+    mocks.countGenerations.mockResolvedValue({ day: 1, month: 100 });
+    res = await post();
+    expect(await res.json()).toEqual({ error: 'limited', period: 'month' });
+    expect(mocks.generateRecipe).not.toHaveBeenCalled();
+  });
+
+  it('AI 회사 장애로 실패하면 실패를 남기고, 겹치는 레시피나 503으로 넘긴다', async () => {
+    mocks.generateRecipe.mockResolvedValue({ status: 'failed' });
+    const res = await post();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'paused' });
+    expect(mocks.recordGeneration.mock.calls).toEqual([
+      ['7', 'recipe'],
+      ['7', 'recipe_failed'],
+    ]);
+    mocks.findRecipeSharingIngredient.mockResolvedValue(stored);
+    expect((await post()).status).toBe(200);
   });
 
   it('곧 먹어야 할 재료로만 새로 만들고 저장한다', async () => {

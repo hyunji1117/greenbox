@@ -52,16 +52,15 @@ interface Candidate extends RecognizedItem {
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 503)
-      return '사진으로 찾기는 아직 준비 중이에요. 이름을 적어 등록해 주세요';
-    if (error.status === 429)
-      return '잠시 뒤에 다시 찍어 주세요. 짧은 시간에 너무 많이 찾았어요';
-    if (error.status === 400)
-      return '이 사진은 읽을 수 없어요. 다시 찍어 주세요';
+  if (error instanceof ApiError && error.status === 400) {
+    return '이 사진은 읽을 수 없어요. 다시 찍어 주세요';
   }
   return '식재료를 찾지 못했어요. 다시 찍어 주세요';
 }
+
+// 사진 찾기를 쓸 수 없을 때(하루 한도 429, AI 회사 장애 502, 꺼짐 503)는 "한도 초과" 같은 말 없이
+// 이름으로 넣는 칸을 바로 열어 준다 (0017)
+const RESTING_STATUSES = [429, 502, 503];
 
 interface PhotoAddSheetProps {
   // 찍은 사진. null이면 사진으로는 열려 있지 않다
@@ -227,8 +226,16 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
       ? '사진으로 담기'
       : '사진으로 등록';
   // 사진에서 하나라도 찾았으면 다 지워도 목록(직접 추가 칸 포함)을 그대로 둔다
+  const isResting =
+    !isPurchase &&
+    recognize.error instanceof ApiError &&
+    RESTING_STATUSES.includes(recognize.error.status);
+  const isOff =
+    recognize.error instanceof ApiError && recognize.error.status === 503;
   const showList =
-    isPurchase || (recognize.isSuccess && recognize.data.items.length > 0);
+    isPurchase ||
+    isResting ||
+    (recognize.isSuccess && recognize.data.items.length > 0);
 
   return (
     <BottomSheet
@@ -244,17 +251,12 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
           />
           사진에서 식재료를 찾고 있어요
         </div>
-      ) : !isPurchase && recognize.isError ? (
+      ) : !isPurchase && recognize.isError && !isResting ? (
         <div className="py-6 text-center">
           <p role="alert" className="text-sm text-balance text-gray-700">
             {errorText(recognize.error)}
           </p>
-          {/* 기능이 꺼져 있으면 다시 찍어도 같으므로 다시 찍기를 보이지 않는다 */}
-          {!(
-            recognize.error instanceof ApiError &&
-            recognize.error.status === 503
-          ) &&
-            onRetake && <RetakeButton onClick={onRetake} />}
+          {onRetake && <RetakeButton onClick={onRetake} />}
         </div>
       ) : !isPurchase && !showList && recognize.isSuccess ? (
         <div className="py-6 text-center">
@@ -265,12 +267,17 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
         </div>
       ) : (
         <>
-          <p className="mb-3 px-1 text-center text-sm text-gray-600">
-            {isList
-              ? '틀린 것은 지우고, 이름과 수량은 고칠 수 있어요'
-              : askPlace
-                ? '틀린 것은 지우고, 자리는 눌러서 바꿀 수 있어요'
-                : '틀린 것은 지우고, 이름과 보관 위치, 수량은 고칠 수 있어요'}
+          <p
+            role={isResting ? 'status' : undefined}
+            className="mb-3 px-1 text-center text-sm text-gray-600"
+          >
+            {isResting
+              ? '사진 찾기는 잠시 쉬어요. 이름으로 넣어 주세요'
+              : isList
+                ? '틀린 것은 지우고, 이름과 수량은 고칠 수 있어요'
+                : askPlace
+                  ? '틀린 것은 지우고, 자리는 눌러서 바꿀 수 있어요'
+                  : '틀린 것은 지우고, 이름과 보관 위치, 수량은 고칠 수 있어요'}
           </p>
           <ul className="space-y-2">
             {candidates.map(c => {
@@ -374,8 +381,9 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
               value={extraName}
               onChange={e => setExtraName(e.target.value)}
               maxLength={ITEM_NAME_MAX}
-              aria-label="빠진 식재료 직접 추가"
-              placeholder="빠진 식재료 직접 추가"
+              aria-label={isResting ? '식재료 이름' : '빠진 식재료 직접 추가'}
+              placeholder={isResting ? '식재료 이름' : '빠진 식재료 직접 추가'}
+              autoFocus={isResting}
               className="h-11 min-w-0 flex-1 rounded-xl border border-dashed border-[#CFC8E3] bg-white px-3 text-base text-gray-800 placeholder:text-gray-400 focus:outline-none"
             />
             <button
@@ -403,7 +411,8 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
                 ? `${chosen.length}개 ${isList ? '리스트에 담기' : '냉장고에 넣기'}`
                 : '넣을 식재료가 없어요'}
           </button>
-          {!isPurchase && onRetake && (
+          {/* 기능이 꺼져 있으면 다시 찍어도 같으므로 다시 찍기를 보이지 않는다 */}
+          {!isPurchase && !isOff && onRetake && (
             <RetakeButton onClick={onRetake} subtle />
           )}
         </>

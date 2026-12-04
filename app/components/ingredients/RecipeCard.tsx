@@ -32,12 +32,25 @@ export function withObjectParticle(word: string): string {
   return code % 28 === 0 ? `${word}를` : `${word}을`;
 }
 
+// 새로 만들 수 없을 때(한도, AI 회사 장애)는 "한도 초과" 같은 말 없이 부드럽게 알린다 (0017)
+// 서버가 재료가 겹치는 저장된 레시피를 먼저 찾아 주고, 그것도 없을 때만 이 안내가 보인다
+function restText(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.status === 429) {
+    const period = (error.body as { period?: string } | null)?.period;
+    return period === 'month'
+      ? '이번 달은 여기까지 만들었어요. 며칠 뒤 새로 만들어 드릴게요'
+      : '오늘은 여기까지 만들었어요. 내일 새로 만들어 드릴게요';
+  }
+  if (error.status === 503 || error.status === 502) {
+    return '지금은 새 레시피를 잠시 쉬어요. 조금 뒤 다시 만들어 드릴게요';
+  }
+  return null;
+}
+
 function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 429)
-      return '오늘은 레시피를 충분히 만들었어요. 내일 다시 만들어 주세요';
-    if (error.status === 503) return '레시피 만들기는 아직 준비 중이에요';
-    if (error.status === 409) return '곧 먹어야 할 재료가 없어요';
+  if (error instanceof ApiError && error.status === 409) {
+    return '곧 먹어야 할 재료가 없어요';
   }
   return '레시피를 만들지 못했어요. 잠시 뒤 다시 시도해 주세요';
 }
@@ -84,6 +97,9 @@ const RecipeCard: React.FC = () => {
   if (!data || !data.available || data.soonNames.length === 0) return null;
   const recipe = data.recipe;
   const names = data.soonNames.join(', ');
+  // 80% 이상 썼을 때만 서버가 알려 준다
+  const remaining = data.remaining;
+  const rest = make.isError ? restText(make.error) : null;
 
   const open = async () => {
     if (!isAgreed) {
@@ -199,11 +215,26 @@ const RecipeCard: React.FC = () => {
             ? '거의 다 됐어요. 조금만 기다려 주세요'
             : `보통 ${USUAL_RECIPE_SECONDS}초쯤 걸려요. 그동안 ${withObjectParticle(names)} 꺼내 두면 바로 시작할 수 있어요`)}
       </p>
-      {make.isError && (
-        <p role="alert" className="mt-2 text-center text-xs text-red-500">
-          {errorText(make.error)}
-        </p>
-      )}
+      {!recipe &&
+        !make.isPending &&
+        !make.isError &&
+        remaining &&
+        remaining.count > 0 && (
+          <p className="mt-1.5 text-center text-xs text-gray-500">
+            {remaining.period === 'day' ? '오늘' : '이번 달'} {remaining.count}
+            번 남았어요
+          </p>
+        )}
+      {make.isError &&
+        (rest ? (
+          <p role="status" className="mt-2 text-center text-sm text-gray-600">
+            {rest}
+          </p>
+        ) : (
+          <p role="alert" className="mt-2 text-center text-xs text-red-500">
+            {errorText(make.error)}
+          </p>
+        ))}
       <RecipeSheet
         recipe={isOpen ? (recipe ?? make.data ?? null) : null}
         onClose={() => setIsOpen(false)}

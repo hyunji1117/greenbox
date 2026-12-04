@@ -2,6 +2,7 @@
 // 매일 아침 한 번 운영 지표를 메일로 보낸다
 // - 실제 사용자 기기의 성능 지표 p75 (최근 24시간), 많이 난 화면 오류 (최근 24시간)
 // - 알림 문구별 보낸 수와 눌러서 연 수 (최근 7일, 전체)
+// - AI 사용량: 레시피와 그림을 만든 수, 실패 수, 한도 80%를 넘긴 사람 수 (최근 24시간, 0017)
 // 90일이 지난 성능, 오류 기록은 이때 지운다
 
 import { APP_NAME } from '@/app/lib/brand';
@@ -11,6 +12,7 @@ import {
   type VariantSummary,
 } from '@/app/lib/notifications/store';
 import { isDueHour, koreaClock } from '@/app/lib/notifications/schedule';
+import { summarizeAiUsage, type AiUsageSummary } from '@/app/lib/recipes/store';
 import {
   deleteExpiredTelemetry,
   hasOpsDigestSent,
@@ -83,16 +85,26 @@ function variantTable(title: string, rows: VariantSummary[]): string {
     .join('')}</table>`;
 }
 
+function aiUsageTable(ai: AiUsageSummary): string {
+  const row = (label: string, made: number, failed: number) =>
+    `<tr><td ${cell}>${label}</td><td ${cell}>${made}</td><td ${cell}>${failed > 0 ? `<b style="color:#B4442E">${failed}</b>` : 0}</td></tr>`;
+  return `<table style="border-collapse:collapse"><tr><th ${cell}>기능</th><th ${cell}>만들기</th><th ${cell}>실패</th></tr>${row('레시피 글', ai.recipe, ai.recipeFailed)}${row('레시피 그림(한 장)', ai.image, ai.imageFailed)}</table>
+<p>하루 또는 한 달 한도의 80%를 넘긴 사람: <b>${ai.nearLimitUsers}명</b></p>
+<p style="color:#666;font-size:12px">한도는 Vercel 환경변수(RECIPE_DAILY_LIMIT 등)로 배포 없이 바꿀 수 있어요. 사진 찾기는 서버 메모리로만 세어 여기에 없어요.</p>`;
+}
+
 export interface OpsSnapshot {
   vitals: VitalSummary[];
   errors: ErrorSummary[];
   variantsWeek: VariantSummary[];
   variantsAll: VariantSummary[];
+  ai: AiUsageSummary;
 }
 
 export function buildOpsDigestHtml(s: OpsSnapshot): string {
   return `<h3>실제 사용자 성능 (최근 24시간)</h3>${vitalsTable(s.vitals)}
 <h3>화면 오류 (최근 24시간, 많은 순)</h3>${errorsList(s.errors)}
+<h3>AI 사용량 (최근 24시간)</h3>${aiUsageTable(s.ai)}
 <h3>알림 문구 A/B</h3>${variantTable('최근 7일', s.variantsWeek)}${variantTable('실험 시작부터', s.variantsAll)}
 <p style="color:#666;font-size:12px">사용자가 적어 비율 차이는 참고용입니다. 판단 기준은 실험 계획 문서를 따릅니다. 성능과 오류 기록에는 누구의 기록인지 남기지 않으며 90일 뒤 지웁니다.</p>`;
 }
@@ -121,12 +133,15 @@ export async function runOpsDigest(
     errors: await summarizeErrors(24),
     variantsWeek: await summarizePushVariants(7),
     variantsAll: await summarizePushVariants(3650),
+    ai: await summarizeAiUsage(),
   };
   const vitalCount = snapshot.vitals.reduce((n, r) => n + r.count, 0);
   const errorCount = snapshot.errors.reduce((n, r) => n + r.count, 0);
+  const aiCount = snapshot.ai.recipe + snapshot.ai.image;
   if (
     vitalCount === 0 &&
     errorCount === 0 &&
+    aiCount === 0 &&
     snapshot.variantsAll.length === 0
   ) {
     return { status: 'no_data', deleted };

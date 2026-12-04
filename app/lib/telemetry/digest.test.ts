@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   summarizeErrors: vi.fn(),
   summarizeVitals: vi.fn(),
   summarizePushVariants: vi.fn(),
+  summarizeAiUsage: vi.fn(),
 }));
 vi.mock('@/app/lib/telemetry/store', () => ({
   deleteExpiredTelemetry: mocks.deleteExpiredTelemetry,
@@ -21,6 +22,17 @@ vi.mock('@/app/lib/telemetry/store', () => ({
 vi.mock('@/app/lib/notifications/store', () => ({
   summarizePushVariants: mocks.summarizePushVariants,
 }));
+vi.mock('@/app/lib/recipes/store', () => ({
+  summarizeAiUsage: mocks.summarizeAiUsage,
+}));
+
+const noAi = {
+  recipe: 0,
+  image: 0,
+  recipeFailed: 0,
+  imageFailed: 0,
+  nearLimitUsers: 0,
+};
 
 import { buildOpsDigestHtml, runOpsDigest } from './digest';
 
@@ -48,6 +60,13 @@ beforeEach(() => {
   mocks.summarizePushVariants.mockResolvedValue([
     { kind: 'daily', variant: 'A', sent: 10, opened: 3 },
   ]);
+  mocks.summarizeAiUsage.mockResolvedValue({
+    recipe: 4,
+    image: 3,
+    recipeFailed: 0,
+    imageFailed: 1,
+    nearLimitUsers: 2,
+  });
 });
 
 describe('runOpsDigest', () => {
@@ -67,6 +86,9 @@ describe('runOpsDigest', () => {
     expect(email.html).toContain('30%');
     // 오류 메시지는 그대로 넣지 않고 글자로 바꾼다
     expect(email.html).toContain('boom &lt;b&gt;');
+    expect(email.html).toContain('AI 사용량');
+    expect(email.html).toContain('<b style="color:#B4442E">1</b>');
+    expect(email.html).toContain('<b>2명</b>');
   });
 
   it('9시대가 아니거나 이미 보냈으면 보내지 않는다', async () => {
@@ -83,6 +105,7 @@ describe('runOpsDigest', () => {
     mocks.summarizeVitals.mockResolvedValue([]);
     mocks.summarizeErrors.mockResolvedValue([]);
     mocks.summarizePushVariants.mockResolvedValue([]);
+    mocks.summarizeAiUsage.mockResolvedValue(noAi);
     const send = vi.fn();
     expect((await runOpsDigest(NINE_AM, send)).status).toBe('no_data');
     expect(send).not.toHaveBeenCalled();
@@ -104,6 +127,7 @@ describe('buildOpsDigestHtml', () => {
       errors: [],
       variantsWeek: [],
       variantsAll: [],
+      ai: noAi,
     });
     expect(html).toContain('#B4442E');
     expect(html).toContain('화면 오류가 없어요');

@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   getRecipeImage: vi.fn(),
   saveRecipeImages: vi.fn(),
   countRecipeImages: vi.fn(),
-  countRecentGenerations: vi.fn(),
+  countGenerations: vi.fn(),
   recordGeneration: vi.fn(),
   locked: true,
 }));
@@ -29,7 +29,7 @@ vi.mock('@/app/lib/recipes/store', () => ({
   getRecipeImage: mocks.getRecipeImage,
   saveRecipeImages: mocks.saveRecipeImages,
   countRecipeImages: mocks.countRecipeImages,
-  countRecentGenerations: mocks.countRecentGenerations,
+  countGenerations: mocks.countGenerations,
   recordGeneration: mocks.recordGeneration,
   // 다른 서버가 잠금을 잡고 있는 경우는 mocks.locked = false
   withRecipeImageLock: async (_id: string, work: () => Promise<unknown>) =>
@@ -58,7 +58,7 @@ beforeEach(() => {
     saved.has(slot) ? { mime: 'image/webp', content: saved.get(slot) } : null,
   );
   mocks.countRecipeImages.mockImplementation(async () => saved.size);
-  mocks.countRecentGenerations.mockResolvedValue(0);
+  mocks.countGenerations.mockResolvedValue({ day: 0, month: 0 });
   mocks.getRecipe.mockResolvedValue({
     id: '9',
     title: '두부 부침',
@@ -150,17 +150,27 @@ describe('/api/recipes/[id]/image/[slot]', () => {
     expect((await pending).status).toBe(503);
   });
 
-  it('그리지 못하면 저장하지 않고 오류를 돌려준다', async () => {
+  it('그리지 못하면 실패를 남기고, 저장하지 않고 오류를 돌려준다', async () => {
     mocks.generateSheetImage.mockResolvedValue({ status: 'failed' });
     expect((await get('0')).status).toBe(502);
     expect(mocks.saveRecipeImages).not.toHaveBeenCalled();
+    expect(mocks.recordGeneration.mock.calls).toEqual([
+      ['7', 'image'],
+      ['7', 'image_failed'],
+    ]);
+  });
+
+  it('한 달 한도에 걸려도 그리지 않는다', async () => {
+    mocks.countGenerations.mockResolvedValue({ day: 1, month: 150 });
+    expect((await get('0')).status).toBe(429);
+    expect(mocks.generateSheetImage).not.toHaveBeenCalled();
   });
 
   it('없는 단계나 하루 횟수 초과, 지정하지 않은 사람은 만들지 않는다', async () => {
     expect((await get('3')).status).toBe(404);
-    mocks.countRecentGenerations.mockResolvedValue(20);
+    mocks.countGenerations.mockResolvedValue({ day: 20, month: 20 });
     expect((await get('0')).status).toBe(429);
-    mocks.countRecentGenerations.mockResolvedValue(0);
+    mocks.countGenerations.mockResolvedValue({ day: 0, month: 0 });
     // 레시피를 넣은 방침(2026-11-09) 시행 전에는 지정한 사람만
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-08T21:00:00+09:00'));

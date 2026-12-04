@@ -197,14 +197,31 @@ describe('PhotoAddSheet', () => {
     expect(screen.getByRole('button', { name: '다시 찍기' })).toBeTruthy();
   });
 
-  it('기능이 꺼져 있으면 이름으로 등록하라고 안내한다', async () => {
+  it('하루 한도에 걸리면 한도 말 없이 이름으로 넣는 칸을 연다', async () => {
+    mocks.apiFetch.mockRejectedValue(
+      new ApiError(429, '/api/items/recognize', { error: 'rate_limited' }),
+    );
+    renderSheet();
+    expect(await screen.findByRole('status')).toHaveProperty(
+      'textContent',
+      '사진 찾기는 잠시 쉬어요. 이름으로 넣어 주세요',
+    );
+    expect(screen.queryByText(/너무 많이|한도/)).toBeNull();
+    const input = screen.getByRole('textbox', { name: '식재료 이름' });
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole('button', { name: '다시 찍기' })).toBeTruthy();
+  });
+
+  it('기능이 꺼져 있으면 이름으로 넣는 칸을 열고 다시 찍기는 숨긴다', async () => {
     mocks.apiFetch.mockRejectedValue(
       new ApiError(503, '/api/items/recognize', null),
     );
     renderSheet();
-    expect(await screen.findByRole('alert')).toHaveProperty(
+    expect(await screen.findByRole('status')).toHaveProperty(
       'textContent',
-      '사진으로 찾기는 아직 준비 중이에요. 이름을 적어 등록해 주세요',
+      '사진 찾기는 잠시 쉬어요. 이름으로 넣어 주세요',
     );
+    expect(screen.getByRole('textbox', { name: '식재료 이름' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '다시 찍기' })).toBeNull();
   });
 });
