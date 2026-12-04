@@ -28,8 +28,7 @@ const RecipeImage: React.FC<{
   src: string;
   alt: string;
   hint?: string;
-  lazy?: boolean;
-}> = ({ src, alt, hint, lazy = false }) => {
+}> = ({ src, alt, hint }) => {
   const [state, setState] = useState<'loading' | 'done' | 'error'>('loading');
   // 예전 그림은 정사각형, 한 장에서 잘라 낸 그림은 가로나 세로로 길다. 그림 비율 그대로 보여 준다
   const [ratio, setRatio] = useState<number | null>(null);
@@ -43,7 +42,6 @@ const RecipeImage: React.FC<{
       <img
         src={src}
         alt={alt}
-        loading={lazy ? 'lazy' : undefined}
         onLoad={e => {
           const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
           if (w > 0 && h > 0) setRatio(w / h);
@@ -199,12 +197,11 @@ const RecipeSheet: React.FC<RecipeSheetProps> = ({ recipe, onClose }) => {
                       {step.text}
                     </p>
                   </div>
-                  {/* 스크롤로 닿을 때 불러온다. 완성 사진과 한 장에 그려져 보통 함께 준비된다 */}
+                  {/* 완성 사진과 한 장에 그려져 함께 준비되므로, 상세를 열 때 모든 칸을 한꺼번에 불러온다 */}
                   <div className="mt-2">
                     <RecipeImage
                       src={recipeImageUrl(recipe.id, index + 1)}
                       alt={`AI가 그린 ${index + 1}단계 그림: ${step.text}`}
-                      lazy
                     />
                   </div>
                 </li>

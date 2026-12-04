@@ -16,9 +16,19 @@ const mocks = vi.hoisted(() => ({
   findRecipeSharingIngredient: vi.fn(),
   countGenerations: vi.fn(),
   recordGeneration: vi.fn(),
+  ensureSheet: vi.fn(),
+  // 응답 뒤에 할 일 (next/server after)
+  later: [] as (() => unknown)[],
 }));
 
+vi.mock('next/server', async importOriginal => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (task: () => unknown) => mocks.later.push(task),
+}));
 vi.mock('@/auth', () => ({ auth: mocks.auth }));
+vi.mock('@/app/lib/recipes/drawSheet', () => ({
+  ensureSheet: mocks.ensureSheet,
+}));
 vi.mock('@/app/lib/fridges/store', async importOriginal => ({
   ...(await importOriginal<typeof import('@/app/lib/fridges/store')>()),
   getFridgeRole: mocks.getFridgeRole,
@@ -64,6 +74,8 @@ const get = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.later = [];
+  mocks.ensureSheet.mockResolvedValue('done');
   vi.stubEnv('RECIPE_PREVIEW_USER_IDS', '7');
   vi.stubEnv('RECIPES_ENABLED', '');
   mocks.auth.mockResolvedValue({
@@ -135,6 +147,10 @@ describe('/api/recipes/today', () => {
     expect((await res.json()).usedItemIds).toEqual(['1']);
     expect(mocks.generateRecipe).not.toHaveBeenCalled();
     expect(mocks.recordGeneration).not.toHaveBeenCalled();
+    // 그림이 아직 없을 수 있어 응답 뒤에 그리기를 맡긴다 (다 그렸으면 그리지 않음)
+    expect(mocks.later).toHaveLength(1);
+    await mocks.later[0]();
+    expect(mocks.ensureSheet).toHaveBeenCalledWith(stored, '7');
   });
 
   it('한도의 80% 이상 썼으면 GET에 남은 횟수를 알려 준다', async () => {
@@ -193,6 +209,36 @@ describe('/api/recipes/today', () => {
     expect(res.status).toBe(201);
     expect(mocks.generateRecipe).toHaveBeenCalledWith(['두부'], ['우유']);
     expect(mocks.recordGeneration).toHaveBeenCalledWith('7', 'recipe');
+  });
+
+  it('새로 만들면 응답을 먼저 보내고 그 뒤에 그림을 그리기 시작한다', async () => {
+    mocks.generateRecipe.mockResolvedValue({ status: 'ok', recipe: stored });
+    mocks.saveRecipe.mockResolvedValue(stored);
+    expect((await post()).status).toBe(201);
+    // 응답 전에는 그리지 않는다
+    expect(mocks.ensureSheet).not.toHaveBeenCalled();
+    expect(mocks.later).toHaveLength(1);
+    await mocks.later[0]();
+    expect(mocks.ensureSheet).toHaveBeenCalledWith(stored, '7');
+  });
+
+  it('그림을 미리 그리다 실패해도 레시피 응답에는 영향이 없다', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.generateRecipe.mockResolvedValue({ status: 'ok', recipe: stored });
+    mocks.saveRecipe.mockResolvedValue(stored);
+    mocks.ensureSheet.mockRejectedValue(new Error('db down'));
+    expect((await post()).status).toBe(201);
+    await expect(mocks.later[0]()).resolves.toBeUndefined();
+  });
+
+  it('새로 만들지 못하고 넘긴 경우에는 그림을 그리지 않는다', async () => {
+    mocks.countGenerations.mockResolvedValue({ day: 10, month: 10 });
+    mocks.findRecipeSharingIngredient.mockResolvedValue(stored);
+    await post();
+    mocks.generateRecipe.mockResolvedValue({ status: 'failed' });
+    mocks.countGenerations.mockResolvedValue({ day: 0, month: 0 });
+    await post();
+    expect(mocks.later).toHaveLength(0);
   });
 
   it('곧 먹어야 할 재료가 없으면 만들지 않는다', async () => {

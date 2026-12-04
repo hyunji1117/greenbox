@@ -2,9 +2,10 @@
 // 홈 카드의 오늘의 초간단 레시피
 // GET: 곧 먹어야 할 재료와 저장된 레시피만 알려 준다 (새로 만들지 않음, 비용 없음)
 // POST: 저장된 레시피가 없으면 새로 만든다 (사람마다 하루, 한 달 횟수 제한)
+// 레시피를 돌려준 뒤 그림을 뒤에서 그리기 시작해, 상세를 열 때 그림이 준비되어 있게 한다 (0016)
 // 새로 만들 수 없으면(한도, AI 회사 장애) "한도 초과" 같은 말 없이, 곧 먹어야 할 재료가 겹치는 저장된 레시피를 보여 준다 (0017)
 
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import {
   invalidRequest,
   notFound,
@@ -14,6 +15,7 @@ import {
 import { checkLimit, limitFor, remainingNotice } from '@/app/lib/ai/limits';
 import type { ItemJson } from '@/app/lib/items/store';
 import { listItems } from '@/app/lib/items/store';
+import { ensureSheet } from '@/app/lib/recipes/drawSheet';
 import { generateRecipe } from '@/app/lib/recipes/generateRecipe';
 import {
   countGenerations,
@@ -21,6 +23,7 @@ import {
   findRecipeSharingIngredient,
   recordGeneration,
   saveRecipe,
+  type StoredRecipe,
 } from '@/app/lib/recipes/store';
 import {
   CACHE_VERSION,
@@ -35,6 +38,15 @@ import {
 } from '@/app/lib/schemas/recipe';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
+
+// 응답을 보낸 뒤 그림을 그린다. 이미 다 그렸으면 아무것도 하지 않고, 그림 한도와 잠금은 그림 요청과 같다
+function drawSheetLater(recipe: StoredRecipe, userId: string) {
+  after(() =>
+    ensureSheet(recipe, userId).catch(error => {
+      console.error('[recipes] 레시피 그림을 미리 그리지 못함', error);
+    }),
+  );
+}
 
 async function load(userId: string, fridgeId: string) {
   const items = await listItems(fridgeId, userId);
@@ -117,6 +129,7 @@ export async function POST(request: Request) {
   const key = recipeCacheKey(soonNames);
   const stored = await findRecipeByKey(key);
   if (stored) {
+    drawSheetLater(stored, userId);
     return NextResponse.json(toRecipeJson(stored, fridgeNames, soon), {
       headers: NO_STORE,
     });
@@ -137,6 +150,7 @@ export async function POST(request: Request) {
     return fallback('paused', soon, fridgeNames);
   }
   const saved = await saveRecipe(key, result.recipe);
+  drawSheetLater(saved, userId);
   return NextResponse.json(toRecipeJson(saved, fridgeNames, soon), {
     status: 201,
     headers: NO_STORE,

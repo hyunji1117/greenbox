@@ -34,13 +34,13 @@ const recipe: Recipe = {
 afterEach(cleanup);
 
 describe('RecipeSheet', () => {
-  it('단계 그림은 버튼 없이 단계 글 아래에 바로 있고, 스크롤로 닿을 때 불러온다', () => {
+  it('단계 그림은 버튼 없이 단계 글 아래에 바로 있고, 완성 사진과 함께 바로 불러온다', () => {
     render(<RecipeSheet recipe={recipe} onClose={() => {}} />);
     expect(screen.queryByRole('button', { name: /그림 보기/ })).toBeNull();
     const step2 = screen.getByAltText('AI가 그린 2단계 그림: 두부를 굽는다');
     expect(step2.getAttribute('src')).toBe('/api/recipes/9/image/2');
-    expect(step2.getAttribute('loading')).toBe('lazy');
-    // 완성 사진은 첫 화면이라 바로 불러온다
+    // 스크롤을 기다리지 않고 모든 칸을 한꺼번에 불러온다
+    expect(step2.getAttribute('loading')).toBeNull();
     expect(
       screen
         .getByAltText('AI가 그린 두부 부침 완성 그림')
