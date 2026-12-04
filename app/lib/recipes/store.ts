@@ -82,17 +82,61 @@ export async function getRecipeImage(
   return rows[0] ?? null;
 }
 
-export async function saveRecipeImage(
+// 한 장에서 잘라 낸 조각을 한 번에 저장한다. 이미 있는 칸은 그대로 둔다
+// (앱 DB 계정은 INSERT만 있어 덮어쓰지 않는다. 예전 레시피의 정사각형 완성 사진도 그대로 남는다)
+export async function saveRecipeImages(
   recipeId: string,
-  slot: number,
-  mime: string,
-  content: Buffer,
+  pieces: { slot: number; mime: string; content: Buffer }[],
 ): Promise<void> {
+  if (pieces.length === 0) return;
+  const values = pieces
+    .map((_, i) => `($1, $${i * 3 + 2}, $${i * 3 + 3}, $${i * 3 + 4})`)
+    .join(', ');
   await getPool().query(
     `INSERT INTO recipe_images (recipe_id, slot, mime, content)
-     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
-    [recipeId, slot, mime, content],
+     VALUES ${values} ON CONFLICT DO NOTHING`,
+    [recipeId, ...pieces.flatMap(p => [p.slot, p.mime, p.content])],
   );
+}
+
+// 저장된 그림 칸 수
+export async function countRecipeImages(recipeId: string): Promise<number> {
+  const { rows } = await getPool().query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM recipe_images WHERE recipe_id = $1`,
+    [recipeId],
+  );
+  return rows[0].n;
+}
+
+// 레시피마다 그림을 한 번만 만들도록 잠근다. 다른 요청이 이미 잡고 있으면 바로 { locked: false }
+// DB 앞의 커넥션 풀(PgBouncer)이 transaction 모드라 세션 잠금(pg_try_advisory_lock)은 다른 연결로 새어 나간다.
+// 그래서 트랜잭션 잠금을 쓰고, 그림을 만드는 동안 트랜잭션을 열어 둔다 (끝나면 저절로 풀린다)
+export async function withRecipeImageLock<T>(
+  recipeId: string,
+  work: () => Promise<T>,
+): Promise<{ locked: true; value: T } | { locked: false }> {
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_xact_lock(hashtextextended('recipe_image:' || $1, 0)) AS locked`,
+      [recipeId],
+    );
+    if (!rows[0].locked) {
+      await client.query('ROLLBACK');
+      return { locked: false };
+    }
+    try {
+      const value = await work();
+      await client.query('COMMIT');
+      return { locked: true, value };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    client.release();
+  }
 }
 
 export type GenerationKind = 'recipe' | 'image';

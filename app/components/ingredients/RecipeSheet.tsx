@@ -1,18 +1,12 @@
 'use client';
 // app/components/ingredients/RecipeSheet.tsx
 // 초간단 레시피 보기: 완성 사진, 재료(있음 / 살 것), 단계, 주의
-// 단계 그림은 사용자가 그 단계의 "그림 보기"를 눌렀을 때만 만든다 (그림마다 비용과 시간이 든다)
+// 완성 사진과 단계 그림은 서버가 한 장에 그려 잘라 둔다 (0016). 단계 그림은 버튼 없이 단계 글 아래에 바로 보인다
 
 /* eslint-disable @next/next/no-img-element -- 로그인한 사용자만 받는 그림이라 이미지 최적화 서버를 거치지 않는다 */
 
 import React, { useState } from 'react';
-import {
-  Check,
-  Clock,
-  ImageIcon,
-  Loader2Icon,
-  ShoppingBasket,
-} from 'lucide-react';
+import { Check, Clock, Loader2Icon, ShoppingBasket } from 'lucide-react';
 import BottomSheet from '@/app/components/common/BottomSheet';
 import { SURFACE } from '@/app/components/common/SegmentedTabs';
 import { track } from '@/app/lib/analytics/gtag';
@@ -29,32 +23,39 @@ import shoppingListStorage from '@/app/lib/storage/ShoppingListStorage';
 // 화면 읽기 프로그램에는 그리는 중, 실패를 상태로 알린다 (aria-live)
 // 실측(2026-11-15): 글은 약 5초, 완성 그림은 그 뒤 약 9초. 그동안 정사각형 빈 칸이 첫 화면을 차지해
 // 이미 온 글과 재료가 아래로 밀려 "덜 됐다"처럼 보였다. 그리는 동안은 얇은 띠로 두고, 다 그려지면 펼친다
-const RecipeImage: React.FC<{ src: string; alt: string; hint?: string }> = ({
-  src,
-  alt,
-  hint,
-}) => {
+// 그림을 만들지 못하면 오류 문구 없이 그 자리를 숨긴다 (글만 보고도 따라 할 수 있다)
+const RecipeImage: React.FC<{
+  src: string;
+  alt: string;
+  hint?: string;
+  lazy?: boolean;
+}> = ({ src, alt, hint, lazy = false }) => {
   const [state, setState] = useState<'loading' | 'done' | 'error'>('loading');
+  // 예전 그림은 정사각형, 한 장에서 잘라 낸 그림은 가로나 세로로 길다. 그림 비율 그대로 보여 준다
+  const [ratio, setRatio] = useState<number | null>(null);
+  if (state === 'error') return null;
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-2xl bg-[#F4F4F8] ${
-        state === 'done' ? 'aspect-square' : ''
-      }`}
+      className="relative w-full overflow-hidden rounded-2xl bg-[#F4F4F8]"
+      style={state === 'done' ? { aspectRatio: ratio ?? 1 } : undefined}
     >
-      {state !== 'error' && (
-        // 그리는 동안에도 받아 오도록 이미지는 그려 두고 보이지만 않게 한다
-        <img
-          src={src}
-          alt={alt}
-          onLoad={() => setState('done')}
-          onError={() => setState('error')}
-          className={
-            state === 'done'
-              ? 'motion-safe:animate-tab-fade h-full w-full object-cover'
-              : 'absolute h-px w-px opacity-0'
-          }
-        />
-      )}
+      {/* 그리는 동안에도 받아 오도록 이미지는 그려 두고 보이지만 않게 한다 */}
+      <img
+        src={src}
+        alt={alt}
+        loading={lazy ? 'lazy' : undefined}
+        onLoad={e => {
+          const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+          if (w > 0 && h > 0) setRatio(w / h);
+          setState('done');
+        }}
+        onError={() => setState('error')}
+        className={
+          state === 'done'
+            ? 'motion-safe:animate-tab-fade h-full w-full object-cover'
+            : 'absolute h-px w-px opacity-0'
+        }
+      />
       {state === 'done' && (
         <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-xs font-semibold text-white">
           AI 그림
@@ -78,14 +79,6 @@ const RecipeImage: React.FC<{ src: string; alt: string; hint?: string }> = ({
           </span>
         </div>
       )}
-      {state === 'error' && (
-        <div
-          role="status"
-          className="px-4 py-3 text-center text-sm text-gray-600"
-        >
-          그림을 만들지 못했어요. 글을 보고 따라 해 주세요
-        </div>
-      )}
     </div>
   );
 };
@@ -96,7 +89,6 @@ interface RecipeSheetProps {
 }
 
 const RecipeSheet: React.FC<RecipeSheetProps> = ({ recipe, onClose }) => {
-  const [openSteps, setOpenSteps] = useState<Set<number>>(new Set());
   const [isAdded, setIsAdded] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
   const updateItem = useUpdateItem();
@@ -126,18 +118,6 @@ const RecipeSheet: React.FC<RecipeSheetProps> = ({ recipe, onClose }) => {
     await refresh();
     setIsFinishing(false);
     onClose();
-  };
-
-  const toggleStep = (index: number) => {
-    setOpenSteps(prev => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else {
-        next.add(index);
-        track('recipe_step_image_opened');
-      }
-      return next;
-    });
   };
 
   return (
@@ -219,25 +199,14 @@ const RecipeSheet: React.FC<RecipeSheetProps> = ({ recipe, onClose }) => {
                       {step.text}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => toggleStep(index)}
-                    aria-expanded={openSteps.has(index)}
-                    className="mt-2 ml-10 flex h-11 items-center gap-1 rounded-lg px-2 text-sm font-medium text-[#553C9A] hover:bg-[#F1EDFA]"
-                  >
-                    <ImageIcon size={16} aria-hidden />
-                    {openSteps.has(index)
-                      ? `${index + 1}단계 그림 접기`
-                      : `${index + 1}단계 AI 그림 보기`}
-                  </button>
-                  {openSteps.has(index) && (
-                    <div className="mt-2">
-                      <RecipeImage
-                        src={recipeImageUrl(recipe.id, index + 1)}
-                        alt={`AI가 그린 ${index + 1}단계 그림: ${step.text}`}
-                      />
-                    </div>
-                  )}
+                  {/* 스크롤로 닿을 때 불러온다. 완성 사진과 한 장에 그려져 보통 함께 준비된다 */}
+                  <div className="mt-2">
+                    <RecipeImage
+                      src={recipeImageUrl(recipe.id, index + 1)}
+                      alt={`AI가 그린 ${index + 1}단계 그림: ${step.text}`}
+                      lazy
+                    />
+                  </div>
                 </li>
               ))}
             </ol>

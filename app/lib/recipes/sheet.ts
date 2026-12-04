@@ -1,0 +1,191 @@
+// app/lib/recipes/sheet.ts
+// 한 장으로 그린 레시피 그림을 완성 사진 1개 + 단계 그림 6개로 자른다 (서버 전용)
+// 위쪽 절반은 완성 사진, 아래쪽은 3열 x 2줄 단계 칸이고 사이는 흰 줄이다 (generateImage.sheetPrompt)
+// AI가 흰 줄 위치와 두 줄 높이를 똑같이 맞추지 않아, 흰 줄을 찾아 자르고 못 찾으면 고정 비율로 자른다
+
+import sharp from 'sharp';
+
+export interface SheetPiece {
+  // 0 = 완성 사진, 1~6 = 단계
+  slot: number;
+  mime: string;
+  content: Buffer;
+}
+
+// 밝기가 이 값보다 큰 화소를 흰색으로 본다
+const WHITE = 235;
+// 한 줄의 97% 이상이 흰색이면 흰 줄로 본다
+const WHITE_SHARE = 0.97;
+// 3px 이상 이어진 흰 줄만 칸 사이로 본다 (그림 안의 흰 그릇 테두리 같은 것을 피한다)
+const MIN_GUTTER = 3;
+// 칸 경계에서 이만큼 안쪽으로 잘라 흐린 띠를 피한다
+const INSET = 4;
+// 칸 안쪽 가장자리 근처의 흰 줄은 칸 사이가 아니다
+const EDGE = 100;
+
+interface Gutter {
+  start: number;
+  end: number;
+}
+
+// 흰 줄 구간을 찾는다. isWhite(i)는 i번째 줄이 흰 줄인지
+function findGutters(
+  from: number,
+  to: number,
+  isWhite: (index: number) => boolean,
+): Gutter[] {
+  const gutters: Gutter[] = [];
+  let start = -1;
+  for (let i = from; i <= to; i++) {
+    const white = i < to && isWhite(i);
+    if (white && start < 0) start = i;
+    if (!white && start >= 0) {
+      if (i - start >= MIN_GUTTER) gutters.push({ start, end: i - 1 });
+      start = -1;
+    }
+  }
+  return gutters;
+}
+
+export interface SheetLayout {
+  // 완성 사진 아래 끝 (흰 줄 시작)
+  heroEnd: number;
+  // 단계 칸 영역 시작 (흰 줄 끝 다음)
+  gridTop: number;
+  // 단계 칸 두 줄 사이 흰 줄
+  rowGap: Gutter;
+  // 단계 칸 세 열 사이 흰 줄 두 개
+  colGaps: [Gutter, Gutter];
+  // 흰 줄을 못 찾아 고정 비율을 썼는지
+  fallback: boolean;
+}
+
+// 흰 줄을 못 찾으면 고정 비율로 자른다 (메인 0~44%, 단계는 3등분 x 2등분). 그림이 안 나오는 일이 없게
+// 완성 사진 경계는 찾았으면 그것을 쓴다
+function fixedLayout(
+  width: number,
+  height: number,
+  heroEnd = Math.round(height * 0.44),
+  gridTop = heroEnd,
+): SheetLayout {
+  const rowMid = Math.round(gridTop + (height - gridTop) / 2);
+  const col1 = Math.round(width / 3);
+  const col2 = Math.round((width * 2) / 3);
+  return {
+    heroEnd,
+    gridTop,
+    rowGap: { start: rowMid, end: rowMid - 1 },
+    colGaps: [
+      { start: col1, end: col1 - 1 },
+      { start: col2, end: col2 - 1 },
+    ],
+    fallback: true,
+  };
+}
+
+// 흑백 화소(한 화소 1바이트)에서 칸 경계를 찾는다
+export function findLayout(
+  gray: Uint8Array,
+  width: number,
+  height: number,
+): SheetLayout {
+  const rowWhite = (y: number, x0 = 0, x1 = width) => {
+    let white = 0;
+    for (let x = x0; x < x1; x++) if (gray[y * width + x] > WHITE) white++;
+    return white >= (x1 - x0) * WHITE_SHARE;
+  };
+  const colWhite = (x: number, y0: number, y1: number) => {
+    let white = 0;
+    for (let y = y0; y < y1; y++) if (gray[y * width + x] > WHITE) white++;
+    return white >= (y1 - y0) * WHITE_SHARE;
+  };
+
+  // 완성 사진과 단계 칸의 경계: 높이 35%~65% 사이 첫 흰 가로줄
+  const split = findGutters(
+    Math.round(height * 0.35),
+    Math.round(height * 0.65),
+    y => rowWhite(y),
+  )[0];
+  if (!split) return fixedLayout(width, height);
+  const heroEnd = split.start;
+  const gridTop = split.end + 1;
+
+  // 단계 칸 두 줄 사이: 단계 영역 위 +100 ~ 아래 -100 사이 첫 흰 가로줄
+  const rowGap = findGutters(gridTop + EDGE, height - EDGE, y =>
+    rowWhite(y),
+  )[0];
+  // 세 열 사이: 단계 영역에서 x 100 ~ 폭-100 사이 흰 세로줄 두 개
+  const colGaps = findGutters(EDGE, width - EDGE, x =>
+    colWhite(x, gridTop, height),
+  );
+  if (!rowGap || colGaps.length !== 2) {
+    return fixedLayout(width, height, heroEnd, gridTop);
+  }
+  return {
+    heroEnd,
+    gridTop,
+    rowGap,
+    colGaps: [colGaps[0], colGaps[1]],
+    fallback: false,
+  };
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+// 경계 사이 칸 위치. 흰 줄에서 INSET만큼 안쪽으로 들어간다
+function cellBoxes(layout: SheetLayout, width: number, height: number): Box[] {
+  const box = (x0: number, y0: number, x1: number, y1: number): Box => ({
+    left: x0,
+    top: y0,
+    width: Math.max(1, x1 - x0),
+    height: Math.max(1, y1 - y0),
+  });
+  const xs: [number, number][] = [
+    [0, layout.colGaps[0].start - INSET],
+    [layout.colGaps[0].end + 1 + INSET, layout.colGaps[1].start - INSET],
+    [layout.colGaps[1].end + 1 + INSET, width],
+  ];
+  const ys: [number, number][] = [
+    [layout.gridTop + INSET, layout.rowGap.start - INSET],
+    [layout.rowGap.end + 1 + INSET, height],
+  ];
+  const hero = box(0, 0, width, layout.heroEnd - INSET);
+  const steps = ys.flatMap(([y0, y1]) =>
+    xs.map(([x0, x1]) => box(x0, y0, x1, y1)),
+  );
+  return [hero, ...steps];
+}
+
+// 한 장을 잘라 완성 사진(slot 0)과 단계 그림(slot 1~stepCount)을 webp로 돌려준다
+// 빈 칸(stepCount 뒤)은 버린다. 압축은 여기서 한 번만 한다 (두 번 압축하면 흐려진다)
+export async function cutSheet(
+  image: Buffer,
+  stepCount: number,
+): Promise<SheetPiece[]> {
+  const { data, info } = await sharp(image)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const layout = findLayout(new Uint8Array(data), info.width, info.height);
+  if (layout.fallback)
+    console.warn('레시피 그림 흰 줄을 못 찾아 고정 비율로 자름');
+  const boxes = cellBoxes(layout, info.width, info.height).slice(
+    0,
+    1 + stepCount,
+  );
+  return Promise.all(
+    boxes.map(async (box, slot) => ({
+      slot,
+      mime: 'image/webp',
+      content: await sharp(image)
+        .extract(box)
+        .webp({ quality: 85, smartSubsample: true })
+        .toBuffer(),
+    })),
+  );
+}

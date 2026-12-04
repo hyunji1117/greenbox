@@ -2,10 +2,11 @@
 // 레시피 그림을 OpenAI 이미지 API로 만든다 (서버 전용)
 // 보내는 것은 요리 이름, 재료 이름, 단계 설명뿐이다. 누구의 냉장고인지는 보내지 않는다
 
-// "빠른 일상 이미지 생성"용 모델. 완성 사진은 중간 품질, 단계 그림은 낮은 품질로 비용을 줄인다
+// "빠른 일상 이미지 생성"용 모델
 const MODEL = 'gpt-image-2.6-flare';
 
-export type ImageQuality = 'low' | 'medium';
+// 한 장에 그리는 단계 칸 수 (3열 x 2줄). 레시피 단계는 6개까지라 칸이 딱 맞는다
+export const SHEET_PANELS = 6;
 
 export type ImageResult =
   | { status: 'ok'; mime: string; content: Buffer }
@@ -13,20 +14,32 @@ export type ImageResult =
   | { status: 'failed' };
 
 const STYLE =
-  'Realistic home-cooking photo, soft natural light, simple Korean home kitchen, no text, no words, no logos, no people faces';
+  'Realistic home-cooking photo, sharp focus, fine food texture, soft natural light, simple Korean home kitchen, no text, no words, no numbers, no letters, no logos, no people faces';
 
-export function heroPrompt(title: string, ingredientNames: string[]): string {
-  return `${STYLE}. Finished dish "${title}" plated in a simple bowl, made with ${ingredientNames.join(', ')}. Appetizing, close-up, 45-degree angle.`;
+// 완성 사진과 단계 그림을 세로로 긴 한 장에 함께 그린다 (서버에서 잘라 쓴다)
+// 레시피 하나에 그림 호출이 1번으로 끝나 비용 상한이 생긴다 (0016)
+// 단계가 6개보다 적으면 남는 칸은 빈 도마로 채우고, 자른 뒤 버린다
+export function sheetPrompt(
+  title: string,
+  ingredientNames: string[],
+  stepTexts: string[],
+): string {
+  const panels = Array.from({ length: SHEET_PANELS }, (_, index) => {
+    const text = stepTexts[index] ?? 'plain empty cutting board';
+    return `Panel ${index + 1}: ${text}`;
+  });
+  return [
+    `${STYLE}.`,
+    'One tall image split into a strict grid with straight, even white gutters about 16px wide. All 6 bottom panels have exactly the same size. Same kitchen, cookware and light in every part.',
+    `TOP HALF, full width (landscape 4:3): the finished dish "${title}" plated in a simple bowl, made with ${ingredientNames.join(', ')}. Appetizing, close-up, 45-degree angle.`,
+    `BOTTOM HALF: exactly 6 equal panels, 3 columns x 2 rows, read left to right then top to bottom. Each panel is a close-up of ONE action only for "${title}", filling the panel, plain uncluttered background, only the pan, cutting board or bowl and hands:`,
+    ...panels,
+  ].join('\n');
 }
 
-export function stepPrompt(title: string, stepText: string): string {
-  return `${STYLE}. Cooking step for "${title}": ${stepText}. Show the pan, cutting board or bowl and hands only, clear and easy to follow.`;
-}
-
-export async function generateImage(
-  prompt: string,
-  quality: ImageQuality,
-): Promise<ImageResult> {
+// 시험(2026-12-01): 중간 품질 9초, 낮은 품질은 칸 모서리에 숫자가 찍혀 쓰지 않는다
+// 받을 때는 PNG(압축 없음)로 받고, 자른 뒤 webp로 한 번만 압축한다. 요금은 크기와 품질로만 정해진다
+export async function generateSheetImage(prompt: string): Promise<ImageResult> {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return { status: 'unavailable' };
   try {
@@ -39,13 +52,12 @@ export async function generateImage(
       body: JSON.stringify({
         model: MODEL,
         prompt,
-        size: '1024x1024',
-        quality,
-        output_format: 'webp',
-        output_compression: 70,
+        size: '1024x1536',
+        quality: 'medium',
+        output_format: 'png',
         n: 1,
       }),
-      // 이미지 한 장은 수십 초까지 걸릴 수 있다
+      // 보통 10초 안팎이지만 몰릴 때를 생각해 넉넉히 기다린다
       signal: AbortSignal.timeout(120_000),
     });
     if (!res.ok) {
@@ -58,7 +70,7 @@ export async function generateImage(
     if (!b64) return { status: 'failed' };
     return {
       status: 'ok',
-      mime: 'image/webp',
+      mime: 'image/png',
       content: Buffer.from(b64, 'base64'),
     };
   } catch (error) {
