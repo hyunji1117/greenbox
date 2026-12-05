@@ -8,7 +8,12 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.greenbox.fridge"
+      "bundleIdentifier": "com.greenbox.fridge",
+      "infoPlist": {
+        "NSCameraUsageDescription": "식재료 사진을 찍어 냉장고에 넣을 때 카메라를 사용해요.",
+        "NSMicrophoneUsageDescription": "말로 식재료를 찾거나 의견을 남길 때 마이크를 사용해요.",
+        "NSSpeechRecognitionUsageDescription": "말한 내용을 글자로 바꿔 식재료를 찾거나 의견을 남길 때 음성 인식을 사용해요."
+      }
     },
     "android": {
       "adaptiveIcon": {
