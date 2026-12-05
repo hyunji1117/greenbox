@@ -2,6 +2,8 @@
 // app/lib/notes/useNotes.ts
 // 가족 게시판(알림장) 조회와 글, 댓글 쓰기, 고치기, 지우기 (화면용)
 // 가족이 쓴 글이 바로 보이도록 화면에 돌아올 때마다 다시 읽는다 (기본 동작)
+// 함께 쓰는 냉장고는 화면을 보는 동안에도 품목처럼 15초마다 다시 읽는다. 가족이 쓰고 지운 글,
+// 탈퇴해 지워진 글과 댓글이 새로고침 없이 반영되게 한다 (2026-12-05)
 // 댓글을 달고 고치고 지우면 서버가 바뀐 글 전체를 돌려주어 그 글만 바꿔 끼운다
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,15 +15,20 @@ import { noteKeys } from '@/app/lib/query/keys';
 import { NoteListSchema, NoteSchema, type Note } from '@/app/lib/schemas/notes';
 
 const notesUrl = (fridgeId: string) => `/api/fridges/${fridgeId}/notes`;
+export const NOTES_SHARED_REFRESH_MS = 15_000;
 const NoContent = z.null();
 
 export function useNotes(enabled: boolean) {
-  const fridgeId = useCurrentFridge().data?.id;
+  const fridge = useCurrentFridge().data;
+  const fridgeId = fridge?.id;
   return useQuery({
     queryKey: noteKeys.list(fridgeId ?? ''),
     queryFn: () => apiFetch(notesUrl(fridgeId!), NoteListSchema),
     enabled: enabled && Boolean(fridgeId),
     staleTime: 30 * 1000,
+    // 탭이 뒤에 있으면 멈추고 돌아오면 다시 읽는다 (react-query 기본)
+    refetchInterval:
+      (fridge?.members.length ?? 1) > 1 ? NOTES_SHARED_REFRESH_MS : false,
   });
 }
 
