@@ -3,8 +3,10 @@
 // 1) 혼자 쓰는 냉장고는 지운다 (식재료, 메모, 초대 링크가 함께 지워진다)
 //    지우기 전에 그 냉장고의 그림 없는 식재료 이름은 누가 넣었는지 없이 따로 남긴다 (food_name_misses)
 // 2) 함께 쓰는 냉장고에서 내가 주인이면 가장 먼저 들어온 구성원에게 넘긴다 (냉장고 나가기와 같은 규칙)
-// 3) 사용자 행을 지운다. 로그인 정보, 동의 기록, 구성원 자격, 푸시 구독, 알림 설정, 의견, 레시피 기록은 함께 지워지고
-//    함께 쓰는 냉장고의 식재료, 댓글, 메모는 남은 가족이 쓰도록 남기되 넣은 사람과 작성자만 비운다 ("탈퇴한 구성원")
+// 3) 함께 쓰는 냉장고에 쓴 품목 댓글, 게시판 글과 댓글을 지운다. 내 글에 달린 가족 댓글도 함께 지워진다
+//    (2026-12-05, 애플 계정 삭제 안내: 다른 사람에게 공유한 사용자 작성 콘텐츠도 지운다)
+// 4) 사용자 행을 지운다. 로그인 정보, 동의 기록, 구성원 자격, 푸시 구독, 알림 설정, 의견, 레시피 기록은 함께 지워지고
+//    함께 쓰는 냉장고의 식재료는 가족이 함께 쓰는 재고라 남기되 넣은 사람만 비운다 ("탈퇴한 구성원")
 
 import { getPool } from '@/app/lib/db';
 import { recordFoodNames } from '@/app/lib/foods/misses';
@@ -15,6 +17,13 @@ export interface DeleteAccountResult {
   removedFridges: number;
   handedOver: number;
 }
+
+// 함께 쓰는 냉장고에 내가 쓴 글 (혼자 쓰는 냉장고의 글은 냉장고와 함께 이미 지워졌다)
+export const WRITTEN_BY_USER = [
+  `DELETE FROM item_comments WHERE author_id = $1`,
+  `DELETE FROM fridge_note_comments WHERE author_id = $1`,
+  `DELETE FROM fridge_notes WHERE author_id = $1`,
+] as const;
 
 export async function deleteAccount(
   userId: string,
@@ -63,6 +72,10 @@ export async function deleteAccount(
          )`,
         [fridge.fridge_id, Number(userId)],
       );
+    }
+    // 댓글부터 지운다. 글을 지우면 그 글의 댓글은 ON DELETE CASCADE로 함께 지워진다
+    for (const sql of WRITTEN_BY_USER) {
+      await client.query(sql, [Number(userId)]);
     }
     const { rowCount } = await client.query(`DELETE FROM users WHERE id = $1`, [
       Number(userId),

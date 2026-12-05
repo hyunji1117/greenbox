@@ -10,6 +10,7 @@ import Policy20261109 from './Policy20261109';
 import Policy20261115 from './Policy20261115';
 import Policy20261201 from './Policy20261201';
 import Policy20261202 from './Policy20261202';
+import Policy20261206 from './Policy20261206';
 
 export const POLICY_BODIES: Record<string, ComponentType<PolicyBodyProps>> = {
   '2026-10-02': Policy20261002,
@@ -19,4 +20,5 @@ export const POLICY_BODIES: Record<string, ComponentType<PolicyBodyProps>> = {
   '2026-11-15': Policy20261115,
   '2026-12-01': Policy20261201,
   '2026-12-02': Policy20261202,
+  '2026-12-06': Policy20261206,
 };

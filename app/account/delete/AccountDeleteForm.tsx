@@ -73,7 +73,7 @@ const AccountDeleteForm: React.FC<{ email?: string | null }> = ({ email }) => {
           <p className="mt-3 text-sm leading-relaxed text-gray-600">
             삭제한 계정은 복구할 수 없어요.
             <br />
-            가족 냉장고의 기록은 남아요.
+            가족 냉장고에 넣은 식재료만 남아요.
           </p>
           {state === 'error' && (
             <p role="alert" className="mt-2 text-xs text-red-600">
