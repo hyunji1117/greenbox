@@ -12,7 +12,11 @@ import VoiceSearchBar from '@/app/components/fridge/VoiceSearchBar';
 import { findByName } from '@/app/lib/items/nameMatch';
 import { SPEECH_ERROR_TEXT } from '@/app/lib/speech/useSpeechInput';
 import { ITEM_NAME_MAX, type Category } from '@/app/lib/schemas/item';
-import { useSpeechInput } from '@/app/lib/speech/useSpeechInput';
+import VoicePanel from '@/app/components/common/VoicePanel';
+import KeyboardMicHint from '@/app/components/common/KeyboardMicHint';
+import { typingTime } from '@/app/lib/speech/useTypedWord';
+import { useKeyboardMic } from '@/app/lib/speech/keyboardMic';
+import { toSearchText, useSpeechInput } from '@/app/lib/speech/useSpeechInput';
 
 export interface SearchableItem {
   id: string;
@@ -38,6 +42,8 @@ export function findItems<T extends SearchableItem>(items: T[], query: string) {
 }
 
 export const JUMP_DELAY_MS = 400;
+// 음성은 들은 말이 다 써지고 읽을 수 있을 때까지 두었다가 옮겨 간다
+const voiceJumpDelay = (word: string) => typingTime(word) + 700;
 
 interface FridgeItemSearchProps<T extends SearchableItem> {
   items: T[];
@@ -64,7 +70,10 @@ function FridgeItemSearch<T extends SearchableItem>({
 }: FridgeItemSearchProps<T>) {
   const inputRef = useRef<HTMLInputElement>(null);
   const speech = useSpeechInput(text => setQuery(text.slice(0, ITEM_NAME_MAX)));
-  const matches = useMemo(() => findItems(items, query), [items, query]);
+  const keyboardMic = useKeyboardMic(inputRef);
+  // 키보드 받아쓰기는 끝에 마침표를 붙이기도 해서 떼고 찾는다 (입력창 글자는 말하는 도중이라 그대로 둔다)
+  const keyword = speech.usesKeyboard ? toSearchText(query) : query.trim();
+  const matches = useMemo(() => findItems(items, keyword), [items, keyword]);
   const handlersRef = useRef({ onJump, onShowMany });
   useEffect(() => {
     handlersRef.current = { onJump, onShowMany };
@@ -84,22 +93,25 @@ function FridgeItemSearch<T extends SearchableItem>({
   useEffect(() => {
     if (!matchKey) return;
     if (matches.length === 1 && matches[0].id === jumpedId) return;
-    const timer = setTimeout(() => {
-      const spoken = query.trim();
-      if (matches.length === 1) handlersRef.current.onJump(matches[0]);
-      else handlersRef.current.onShowMany?.(matches, spoken);
-      // 찾았으면 음성을 바로 끈다
-      if (isVoice) finishVoice(spoken);
-    }, JUMP_DELAY_MS);
+    const timer = setTimeout(
+      () => {
+        const spoken = query.trim();
+        if (matches.length === 1) handlersRef.current.onJump(matches[0]);
+        else handlersRef.current.onShowMany?.(matches, spoken);
+        // 찾았으면 음성을 바로 끈다
+        if (isVoice) finishVoice(spoken);
+      },
+      isVoice ? voiceJumpDelay(query) : JUMP_DELAY_MS,
+    );
     return () => clearTimeout(timer);
     // 찾은 품목이 바뀔 때만 옮겨 가거나 모아 보여 준다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchKey]);
 
-  const keyword = query.trim();
-
-  // 한 번 듣고 끝났는데 못 찾았으면 음성 바를 처음 상태로 돌리고 없다는 안내만 남긴다
+  // 한 번 듣고 끝났는데 옮겨 갈 품목이 없으면, 들은 말을 잠깐 보여 준 뒤 처음 상태로 돌리고 없다는 안내만 남긴다
+  // (찾았으면 위에서 옮겨 가며 정리한다)
   const wasListening = useRef(false);
+  const endTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (speech.isListening) {
       wasListening.current = true;
@@ -107,9 +119,19 @@ function FridgeItemSearch<T extends SearchableItem>({
     }
     if (!wasListening.current) return;
     wasListening.current = false;
-    if (keyword) finishVoice(keyword);
+    const willMove =
+      matches.length > 1 ||
+      (matches.length === 1 && matches[0].id !== jumpedId);
+    if (!keyword || willMove) return;
+    endTimer.current = setTimeout(
+      () => finishVoice(keyword),
+      voiceJumpDelay(keyword),
+    );
+    return () => clearTimeout(endTimer.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speech.isListening]);
+  // 듣기가 끝났고, 들은 말을 보여 주는 동안
+  const isShowingHeard = isVoice && !speech.isListening && Boolean(query);
 
   // 음성은 결과를, 글자 입력은 적은 글자를 기준으로 안내한다
   const shownQuery = isVoice ? result : keyword;
@@ -123,14 +145,12 @@ function FridgeItemSearch<T extends SearchableItem>({
       {speech.isSupported ? (
         // 음성으로 찾는 것이 기본이라 입력창 대신 누르면 바로 듣는 음성 바를 둔다
         <VoiceSearchBar
-          isListening={speech.isListening}
-          text={query}
+          text=""
           onStart={() => {
             setResult('');
             setQuery('');
             speech.start();
           }}
-          onStop={speech.stop}
           onClear={() => {
             setResult('');
             setQuery('');
@@ -156,13 +176,27 @@ function FridgeItemSearch<T extends SearchableItem>({
             ref={inputRef}
             type="search"
             value={query}
-            onChange={event => setQuery(event.target.value)}
+            onChange={event => {
+              setQuery(event.target.value);
+              keyboardMic.close();
+            }}
+            onBlur={keyboardMic.close}
             aria-label="냉장고에서 품목 찾기"
             placeholder="품목 찾기 (말로 찾아도 돼요)"
             maxLength={ITEM_NAME_MAX}
             enterKeyHint="search"
             className="h-full min-w-0 flex-1 bg-transparent pl-1.5 text-base text-gray-800 placeholder:text-gray-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
           />
+          {speech.usesKeyboard && !query && (
+            <button
+              type="button"
+              onClick={keyboardMic.open}
+              className="flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[#6B46C1] pr-3 pl-2.5 text-base font-bold whitespace-nowrap text-white active:bg-[#553C9A]"
+            >
+              <MicIcon size={18} aria-hidden />
+              말하기
+            </button>
+          )}
           {speech.isSupported && (
             <button
               type="button"
@@ -199,40 +233,64 @@ function FridgeItemSearch<T extends SearchableItem>({
           )}
         </form>
       )}
-      <div aria-live="polite" className="px-1 text-xs empty:hidden">
-        {/* 듣는 중이라는 것은 음성 바가 보여 주므로 여기서는 오류만 알린다 */}
+      <VoicePanel
+        isOpen={speech.isListening || isShowingHeard}
+        isTranscribing={speech.isTranscribing}
+        heard={query}
+        hint="찾을 재료를 말해 주세요"
+        onDone={speech.stop}
+        result={
+          isShowingHeard ? { title: '이렇게 들었어요', word: query } : undefined
+        }
+        onCancel={() => {
+          clearTimeout(endTimer.current);
+          setQuery('');
+          speech.cancel();
+        }}
+      />
+      <KeyboardMicHint
+        isShown={keyboardMic.isHinting}
+        onClose={keyboardMic.close}
+      />
+      <div
+        aria-live="polite"
+        className="px-1 text-lg leading-snug font-bold break-keep empty:hidden"
+      >
+        {/* 듣는 중이라는 것은 큰 창이 보여 주므로 여기서는 오류만 알린다 */}
         {speech.error && !speech.isListening ? (
-          <p className="mt-1.5 text-red-500">
-            {SPEECH_ERROR_TEXT[speech.error]}
-          </p>
+          <p className="mt-3 text-red-600">{SPEECH_ERROR_TEXT[speech.error]}</p>
         ) : null}
       </div>
       {/* 냉장고에 없으면 다음에 할 일(장볼 리스트에 담기)을 바로 고를 수 있게 한다 */}
-      {shownQuery && shownMatches.length === 0 && !speech.isListening && (
-        <div
-          role="status"
-          className="mt-3 flex flex-col items-center gap-2 rounded-2xl bg-white px-4 py-3 text-center ring-1 ring-black/5"
-        >
-          <p className="text-sm text-gray-700">
-            냉장고에 ‘{shownQuery}’{hasFinalConsonant(shownQuery) ? '이' : '가'}{' '}
-            없어요. 장볼 리스트에 담을까요?
-          </p>
-          {onAddToList && (
-            <button
-              type="button"
-              onClick={() => {
-                onAddToList(shownQuery);
-                setResult('');
-                setQuery('');
-              }}
-              className="flex h-[42px] items-center gap-1.5 rounded-xl bg-[#6B46C1] px-4 text-sm font-semibold text-white active:bg-[#553C9A]"
-            >
-              <ShoppingBasket size={16} />
-              장볼 리스트에 담기
-            </button>
-          )}
-        </div>
-      )}
+      {shownQuery &&
+        shownMatches.length === 0 &&
+        !speech.isListening &&
+        !isShowingHeard && (
+          <div
+            role="status"
+            className="mt-3 flex flex-col items-center gap-2 rounded-2xl bg-white px-4 py-3 text-center ring-1 ring-black/5"
+          >
+            <p className="text-sm text-gray-700">
+              냉장고에 ‘{shownQuery}’
+              {hasFinalConsonant(shownQuery) ? '이' : '가'} 없어요. 장볼
+              리스트에 담을까요?
+            </p>
+            {onAddToList && (
+              <button
+                type="button"
+                onClick={() => {
+                  onAddToList(shownQuery);
+                  setResult('');
+                  setQuery('');
+                }}
+                className="flex h-[42px] items-center gap-1.5 rounded-xl bg-[#6B46C1] px-4 text-sm font-semibold text-white active:bg-[#553C9A]"
+              >
+                <ShoppingBasket size={16} />
+                장볼 리스트에 담기
+              </button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

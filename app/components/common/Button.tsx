@@ -44,7 +44,6 @@ const Button: React.FC<ButtonProps> = ({
     large: 'h-12 text-lg gap-0',
   };
 
-
   const disabledClasses = 'opacity-50 cursor-not-allowed';
 
   return (

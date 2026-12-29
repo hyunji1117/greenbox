@@ -11,6 +11,10 @@ import { PlusIcon, ShoppingBasket } from 'lucide-react';
 import InputAddActions from '@/app/components/common/InputAddActions';
 import PhotoAddSheet from '@/app/components/fridge/PhotoAddSheet';
 import { usePhotoConsent } from '@/app/components/fridge/PhotoConsentSheet';
+import KeyboardMicHint from '@/app/components/common/KeyboardMicHint';
+import type { SpokenItem } from '@/app/lib/schemas/transcribe';
+import { useKeyboardMic } from '@/app/lib/speech/keyboardMic';
+import { toSearchText } from '@/app/lib/speech/useSpeechInput';
 import { useVoiceFoodName } from '@/app/lib/speech/useVoiceFoodName';
 import VoiceCheckNotice from '@/app/components/common/VoiceCheckNotice';
 import PlaceSheet from '@/app/components/fridge/shelves/PlaceSheet';
@@ -60,6 +64,8 @@ const keepInputFocus = (e: React.MouseEvent) => e.preventDefault();
 export const EXPIRY_FILLED_NOTICE =
   '유통기한은 권장 기간으로 채웠어요. 다르면 바꿔 주세요';
 
+type Amount = Omit<SpokenItem, 'name'>;
+
 const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
   category,
   items,
@@ -83,6 +89,8 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
   // 자리를 묻는 중인 식재료. 시트를 닫으면 아무것도 저장하지 않는다
   const [placing, setPlacing] = useState<{
     name: string;
+    // 말로 넣을 때 말한 수량과 단위
+    amount?: Amount;
     onSuccess?: () => void;
     // 말로 넣는 중이면 시트도 말로 묻는다
     voice?: boolean;
@@ -90,16 +98,20 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
   // 선반 보기에서 자리가 정해지지 않았으면, 말한 이름은 입력창을 거치지 않고 바로 자리를 말로 묻는다
   const voice = useVoiceFoodName({
     knownNames: items.map(item => item.name),
-    onAccept: spoken => {
+    acceptsKnown: Boolean(placeCounts) && shelf === undefined,
+    onAccept: ({ name: spoken, ...amount }, close) => {
       if (placeCounts && shelf === undefined) {
         createItem.reset();
-        setPlacing({ name: spoken, voice: true });
+        setPlacing({ name: spoken, amount, voice: true });
+        close();
         return;
       }
-      setName(spoken);
+      // 입력창을 거치지 않고 큰 창에서 바로 넣는다
+      create(spoken, shelf, close, amount);
     },
   });
   const speech = voice.speech;
+  const keyboardMic = useKeyboardMic(inputRef);
   const cameraRef = useRef<HTMLInputElement>(null);
   // 처음 한 번은 사진을 AI로 보낸다고 알리고 동의를 받은 뒤 카메라를 연다 (다시 찍기도 같은 길)
   const photoConsent = usePhotoConsent(() => {
@@ -107,7 +119,8 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
     cameraRef.current?.click();
   });
   const openCamera = photoConsent.request;
-  const trimmedName = name.trim();
+  // 키보드 받아쓰기는 끝에 마침표를 붙이기도 해서 떼고 넣는다
+  const trimmedName = speech.usesKeyboard ? toSearchText(name) : name.trim();
   const homeSuggestions = getHomeSuggestions(items, category, name);
   const rebuySuggestions = getRebuySuggestions(items, category, name);
   const isExpanded =
@@ -118,10 +131,11 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
     itemName: string,
     targetShelf: number | undefined,
     onSuccess?: () => void,
+    amount: Amount = { quantity: 1 },
   ) => {
     if (createItem.isPending) return;
     createItem.mutate(
-      { name: itemName, category, quantity: 1, shelf: targetShelf },
+      { name: itemName, category, ...amount, shelf: targetShelf },
       {
         onSuccess: item => {
           onSuccess?.();
@@ -187,7 +201,11 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           ref={inputRef}
           type="text"
           value={name}
-          onChange={e => setName(e.target.value)}
+          onChange={e => {
+            setName(e.target.value);
+            keyboardMic.close();
+          }}
+          onBlur={keyboardMic.close}
           aria-label="추가할 식재료 이름"
           placeholder="식재료 직접 추가"
           maxLength={ITEM_NAME_MAX}
@@ -195,12 +213,19 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           className="h-full min-w-0 flex-1 bg-transparent text-base text-gray-800 placeholder:text-gray-400 focus:outline-none"
         />
         <InputAddActions
-          // 말하는 동안에는 + 가 등록이 되지 않게 한다
+          // 말하는 동안에는 추가가 등록이 되지 않게 한다
           canSubmit={Boolean(trimmedName) && !speech.isListening}
           isSubmitting={createItem.isPending}
           submitLabel="식재료 추가"
           onCamera={openCamera}
-          speech={speech}
+          speech={{
+            ...speech,
+            start: () => {
+              createItem.reset();
+              speech.start();
+            },
+          }}
+          onKeyboardMic={keyboardMic.open}
           keepFocus={keepInputFocus}
         />
       </form>
@@ -218,13 +243,29 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           if (file) setPhoto(file);
         }}
       />
+      <KeyboardMicHint
+        isShown={keyboardMic.isHinting}
+        onClose={keyboardMic.close}
+      />
       <VoiceCheckNotice
         isListening={speech.isListening}
+        isTranscribing={speech.isTranscribing}
         heard={voice.heard}
         check={voice.check}
         error={speech.error}
-        onRetry={speech.start}
-        onAcceptHeard={voice.acceptHeard}
+        onStop={speech.stop}
+        onCancel={() => {
+          // 넣기에 실패한 뒤 닫으면 그 오류를 입력창 아래에 다시 띄우지 않는다
+          if (createItem.isError) createItem.reset();
+          speech.cancel();
+        }}
+        onRetry={() => {
+          createItem.reset();
+          speech.start();
+        }}
+        isAdding={createItem.isPending}
+        addError={createItem.isError ? createErrorText : undefined}
+        onAccept={voice.accept}
         listeningHint="등록할 식재료 이름을 말해 주세요"
       />
       <div
@@ -312,7 +353,7 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           {notice}
         </p>
       )}
-      {createItem.isError && placing === null && (
+      {createItem.isError && placing === null && !voice.check && (
         <p role="alert" className="mt-2 text-center text-xs text-red-500">
           {createErrorText}
         </p>
@@ -326,7 +367,12 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           isPending={createItem.isPending}
           error={createItem.isError ? createErrorText : undefined}
           onPlace={target =>
-            create(placing?.name ?? '', target, placing?.onSuccess)
+            create(
+              placing?.name ?? '',
+              target,
+              placing?.onSuccess,
+              placing?.amount,
+            )
           }
           onClose={() => {
             // 시트 안에서 넣기에 실패한 뒤 닫으면 그 오류를 입력창 아래에 다시 띄우지 않는다 (사용자가 넣기를 그만둔 것)

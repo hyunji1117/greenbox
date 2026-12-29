@@ -35,6 +35,7 @@ import {
 } from '@/app/lib/schemas/recognize';
 import type { ShelfCounts } from '@/app/lib/shelves/rules';
 import { recommendPlace, shelfPlaceName } from '@/app/lib/shelves/recommend';
+import { quantityLimits, type Unit } from '@/app/lib/items/units';
 import { prepareImage } from '@/app/lib/vision/resizeImage';
 
 const CATEGORY_LABELS: Record<Category, string> = {
@@ -47,6 +48,8 @@ interface Candidate extends RecognizedItem {
   key: number;
   // 직접 고른 선반. 없으면 추천 자리에 넣는다
   shelf: number | null;
+  // 장보기에서 말로 담을 때 말한 단위
+  unit?: Unit;
   // 구매 완료로 열었을 때 장보기 항목 id (넣은 항목만 리스트에서 빼기 위해)
   sourceId?: string;
 }
@@ -66,7 +69,9 @@ interface PhotoAddSheetProps {
   // 찍은 사진. null이면 사진으로는 열려 있지 않다
   file: File | null;
   // 구매 완료로 열 때 넣을 식재료. null이면 구매 완료로는 열려 있지 않다
-  initial?: { id: string; name: string; quantity: number }[] | null;
+  initial?:
+    | { id: string; name: string; quantity: number; unit?: Unit }[]
+    | null;
   onClose: () => void;
   onRetake?: () => void;
   // 냉장고에 넣었을 때는 넣은 품목의 칸과 (구매 완료면) 넣은 장보기 항목 id도 넘긴다
@@ -140,7 +145,11 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
     setCandidates(
       initial.map((entry, index) => ({
         name: entry.name,
-        quantity: Math.min(entry.quantity, QUANTITY_MAX),
+        quantity: Math.min(
+          entry.quantity,
+          quantityLimits(entry.unit ?? '').max,
+        ),
+        unit: entry.unit,
         category: 'fridge',
         key: index,
         shelf: null,
@@ -192,6 +201,7 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
           name: c.name.trim(),
           category: c.category,
           quantity: c.quantity,
+          unit: c.unit,
           ...(askPlace ? { shelf: placeOf(c) } : {}),
         })),
       )
@@ -351,7 +361,8 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
                       value={c.quantity}
                       onChange={quantity => update(c.key, { quantity })}
                       label={`${c.name} 수량`}
-                      max={QUANTITY_MAX}
+                      {...quantityLimits(c.unit ?? '')}
+                      unit={c.unit}
                       size="sm"
                     />
                   </div>

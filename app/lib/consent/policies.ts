@@ -103,6 +103,11 @@ export const RECIPE_POLICY_VERSION = '2026-11-09';
 // 사진으로 등록(사진을 해외 AI로 보냄)을 방침에 넣은 버전. 이 버전으로 동의한 기기는 다시 묻지 않는다
 export const PHOTO_POLICY_VERSION = '2026-11-05';
 
+// 녹음한 목소리를 해외 AI(OpenAI)로 보내는 기능. 지금 방침은 "운영자는 음성을 받지 않습니다"라서 운영에서는 닫아 둔다
+// 방침 새 버전에 넣은 뒤 버전을 그 날짜로 바꾸고 연다 (2026-12-29)
+export const VOICE_POLICY_VERSION = 'dev-2026-12-29';
+export const VOICE_RECORDING_OPEN = process.env.NODE_ENV !== 'production';
+
 const effectiveTime = (release: PolicyRelease) =>
   new Date(release.effectiveAt).getTime();
 

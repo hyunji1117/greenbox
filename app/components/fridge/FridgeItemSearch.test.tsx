@@ -101,11 +101,13 @@ describe('FridgeItemSearch', () => {
   it('음성 인식을 지원하면 입력창 대신 누르면 듣는 음성 바를 보인다', () => {
     vi.stubGlobal('webkitSpeechRecognition', class {});
     render(<Harness onJump={vi.fn()} />);
-    expect(screen.getByText('음성으로 재료를 찾아요')).toBeTruthy();
+    expect(screen.getByText('눌러서 말로 찾기')).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: '말로 품목 찾기' }).textContent,
-    ).toContain('음성으로 재료를 찾아요');
-    expect(screen.getByRole('button', { name: '말로 품목 찾기' })).toBeTruthy();
+      screen.getByRole('button', { name: '눌러서 말로 찾기' }).textContent,
+    ).toContain('눌러서 말로 찾기');
+    expect(
+      screen.getByRole('button', { name: '눌러서 말로 찾기' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
     vi.unstubAllGlobals();
   });
@@ -137,13 +139,15 @@ describe('FridgeItemSearch', () => {
     vi.stubGlobal('webkitSpeechRecognition', fakeVoice('방울토마토', stops));
     const onJump = vi.fn();
     render(<Harness onJump={onJump} />);
-    fireEvent.click(screen.getByRole('button', { name: '말로 품목 찾기' }));
+    fireEvent.click(screen.getByRole('button', { name: '눌러서 말로 찾기' }));
 
-    await waitFor(() => expect(onJump).toHaveBeenCalledWith(items[1]));
+    await waitFor(() => expect(onJump).toHaveBeenCalledWith(items[1]), {
+      timeout: 3000,
+    });
     await waitFor(() =>
       expect(
-        screen.getByRole('button', { name: '말로 품목 찾기' }).textContent,
-      ).toContain('음성으로 재료를 찾아요'),
+        screen.getByRole('button', { name: '눌러서 말로 찾기' }).textContent,
+      ).toContain('눌러서 말로 찾기'),
     );
     expect(stops.count).toBeGreaterThan(0);
     vi.unstubAllGlobals();
@@ -173,16 +177,85 @@ describe('FridgeItemSearch', () => {
     }
     vi.stubGlobal('webkitSpeechRecognition', EndingRecognition);
     render(<Harness onJump={vi.fn()} onAddToList={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: '말로 품목 찾기' }));
+    fireEvent.click(screen.getByRole('button', { name: '눌러서 말로 찾기' }));
 
-    await waitFor(() =>
-      expect(screen.getByRole('status').textContent).toContain(
-        '냉장고에 ‘수박’이 없어요',
-      ),
+    await waitFor(
+      () =>
+        expect(screen.getByRole('status').textContent).toContain(
+          '냉장고에 ‘수박’이 없어요',
+        ),
+      { timeout: 3000 },
     );
     expect(
-      screen.getByRole('button', { name: '말로 품목 찾기' }).textContent,
-    ).toContain('음성으로 재료를 찾아요');
+      screen.getByRole('button', { name: '눌러서 말로 찾기' }).textContent,
+    ).toContain('눌러서 말로 찾기');
+    vi.unstubAllGlobals();
+  });
+
+  it('들은 말이 끝날 때 한 번에 들어와도 그 카드로 옮겨 간다', async () => {
+    class OnceRecognition {
+      onresult: ((e: unknown) => void) | null = null;
+      onerror = null;
+      onend: (() => void) | null = null;
+      start() {
+        setTimeout(() => {
+          this.onresult?.({
+            results: [
+              Object.assign([{ transcript: '달걀' }], { isFinal: true }),
+            ],
+          });
+          this.onend?.();
+        }, 20);
+      }
+      stop() {}
+      abort() {}
+    }
+    vi.stubGlobal('webkitSpeechRecognition', OnceRecognition);
+    const onJump = vi.fn();
+    render(<Harness onJump={onJump} />);
+    fireEvent.click(screen.getByRole('button', { name: '눌러서 말로 찾기' }));
+    expect(screen.getByText('듣고 있어요')).toBeTruthy();
+    await waitFor(() => expect(onJump).toHaveBeenCalledWith(items[3]), {
+      timeout: 3000,
+    });
+    expect(onJump).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('듣고 있어요')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('듣는 중에 취소하면 들린 말을 버린다', async () => {
+    vi.stubGlobal('webkitSpeechRecognition', fakeVoice('수박', { count: 0 }));
+    render(<Harness onJump={vi.fn()} onAddToList={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '눌러서 말로 찾기' }));
+    await screen.findByText('수박');
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.queryByText('듣고 있어요')).toBeNull();
+    expect(screen.queryByText(/없어요/)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe('아이폰에서 말로 찾기', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('음성 바 대신 입력창을 열어 키보드의 마이크를 안내하고, 끝의 마침표는 떼고 찾는다', () => {
+    vi.useFakeTimers();
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1',
+    );
+    vi.stubGlobal('webkitSpeechRecognition', class {});
+    const onJump = vi.fn();
+    render(<Harness onJump={onJump} />);
+    const input = screen.getByLabelText('냉장고에서 품목 찾기');
+
+    fireEvent.click(screen.getByRole('button', { name: '말하기' }));
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText(/아래 키보드의/)).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: '달걀.' } });
+    expect(screen.queryByText(/아래 키보드의/)).toBeNull();
+    act(() => vi.advanceTimersByTime(JUMP_DELAY_MS));
+    expect(onJump).toHaveBeenCalledWith(items[3]);
     vi.unstubAllGlobals();
   });
 });

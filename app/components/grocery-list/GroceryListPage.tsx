@@ -14,6 +14,7 @@ import { track } from '@/app/lib/analytics/gtag';
 import { useAddPurchasedItems, useItems } from '@/app/lib/items/useItems';
 import { useShelfSettings } from '@/app/lib/shelves/useShelves';
 import PhotoAddSheet from '@/app/components/fridge/PhotoAddSheet';
+import { quantityLimits, unitFor, type Unit } from '@/app/lib/items/units';
 import { QUANTITY_MAX } from '@/app/lib/schemas/item';
 import purchaseStorage from '@/app/lib/storage/PurchaseDataStorage';
 import shoppingListStorage from '@/app/lib/storage/ShoppingListStorage';
@@ -26,13 +27,15 @@ interface ShoppingListItem {
   id: number;
   name: string;
   quantity: number;
+  // 말로 담을 때 말한 단위. 없으면 이름으로 정한다
+  unit?: Unit;
   completed: boolean;
 }
 
 interface FavoriteItem {
   id: number;
   name: string;
-  items: Array<{ id: number; name: string; quantity: number }>;
+  items: Array<{ id: number; name: string; quantity: number; unit?: Unit }>;
 }
 
 const VIEW_TABS = [
@@ -43,6 +46,20 @@ const VIEW_TABS = [
 const TOAST_MS = 2200;
 const UNDO_TOAST_MS = 5000;
 
+function addAmount(
+  item: ShoppingListItem,
+  quantity: number,
+  unit?: Unit,
+): ShoppingListItem {
+  if (unit && unitFor(item.name, item.unit) !== unit) {
+    return { ...item, quantity, unit };
+  }
+  const { max, step } = quantityLimits(item.unit ?? '');
+  // g으로 담아 둔 것에 단위 없이 하나 더 담으면 1g이 아니라 100g을 더한다
+  const added = unit ? quantity : quantity * step;
+  return { ...item, quantity: Math.min(max, item.quantity + added) };
+}
+
 const GroceryListPage: React.FC = () => {
   const addPurchasedItems = useAddPurchasedItems();
   // 선반 보기면 산 식재료를 넣기 전에 줄마다 자리를 정한다 (추천 자리를 미리 채운 시트)
@@ -50,7 +67,7 @@ const GroceryListPage: React.FC = () => {
   const isShelfMode = shelfSettings?.enabled ?? false;
   const { data: fridgeItems = [] } = useItems();
   const [placing, setPlacing] = useState<
-    { id: string; name: string; quantity: number }[] | null
+    { id: string; name: string; quantity: number; unit?: Unit }[] | null
   >(null);
   const [activeView, setActiveView] = useState<'list' | 'favorites'>('list');
   const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>(() =>
@@ -67,17 +84,20 @@ const GroceryListPage: React.FC = () => {
   const purchaseCounts = toPurchaseCounts(purchaseHistory.history);
   const listQuantities = new Map(shoppingList.map(i => [i.name, i.quantity]));
 
-  // 같은 이름이 있으면 수량만 늘린다
-  const addToList = (name: string) => {
+  // 같은 이름이 있으면 수량만 늘린다. 다른 단위로 말했으면(당근 2개 → 당근 1봉) 더할 수 없어 나중에 말한 것으로 바꾼다
+  const addToList = (name: string, quantity = 1, unit?: Unit) => {
     track('grocery_item_added');
     setShoppingList(prev => {
       const existing = prev.find(i => i.name === name);
       if (existing) {
         return prev.map(i =>
-          i === existing ? { ...i, quantity: i.quantity + 1 } : i,
+          i === existing ? addAmount(i, quantity, unit) : i,
         );
       }
-      return [...prev, { id: Date.now(), name, quantity: 1, completed: false }];
+      return [
+        ...prev,
+        { id: Date.now(), name, quantity, unit, completed: false },
+      ];
     });
   };
 
@@ -197,6 +217,7 @@ const GroceryListPage: React.FC = () => {
           id: String(i.id),
           name: i.name,
           quantity: i.quantity,
+          unit: i.unit,
         })),
       );
       return;
@@ -209,7 +230,8 @@ const GroceryListPage: React.FC = () => {
         completed.map(i => ({
           name: i.name,
           category: 'fridge' as const,
-          quantity: Math.min(i.quantity, QUANTITY_MAX),
+          quantity: Math.min(i.quantity, quantityLimits(i.unit ?? '').max),
+          unit: i.unit,
         })),
       );
     } catch (e) {
@@ -247,10 +269,11 @@ const GroceryListPage: React.FC = () => {
     const fav: FavoriteItem = {
       id: Date.now(),
       name: name.trim(),
-      items: shoppingList.map(({ id, name, quantity }) => ({
+      items: shoppingList.map(({ id, name, quantity, unit }) => ({
         id,
         name,
         quantity,
+        unit,
       })),
     };
     track('grocery_favorite_saved', { count: fav.items.length });
@@ -324,7 +347,8 @@ const GroceryListPage: React.FC = () => {
                         value={item.quantity}
                         onChange={quantity => onSetQuantity(item.id, quantity)}
                         label={`${item.name} 수량`}
-                        max={QUANTITY_MAX}
+                        {...quantityLimits(item.unit ?? '')}
+                        unit={item.unit}
                         size="sm"
                       />
                       <button

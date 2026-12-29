@@ -10,14 +10,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MicIcon } from 'lucide-react';
 import type { Category } from '@/app/lib/schemas/item';
-import { parsePlaceAnswer, typingFrames } from '@/app/lib/speech/placeAnswer';
+import { parsePlaceAnswer } from '@/app/lib/speech/placeAnswer';
+import { useTypedWord } from '@/app/lib/speech/useTypedWord';
 import {
   useSpeechInput,
   SPEECH_ERROR_TEXT,
 } from '@/app/lib/speech/useSpeechInput';
 import { CATEGORY_LABEL } from '@/app/components/fridge/shelves/ShelfMapPicker';
-
-const TYPING_MS = 220;
 
 interface VoicePlaceAskProps {
   name: string;
@@ -67,35 +66,19 @@ const VoicePlaceAsk: React.FC<VoicePlaceAskProps> = ({
   recommendedPlace,
   onPick,
 }) => {
-  const [typed, setTyped] = useState('');
+  // 들은 이름이 써지는 모습
+  const typed = useTypedWord(name);
   const [answer, setAnswer] = useState('');
   const [hint, setHint] = useState('');
   const answerRef = useRef('');
-  const speech = useSpeechInput(text => {
-    answerRef.current = text;
-    setAnswer(text);
-  });
+  const speech = useSpeechInput(
+    text => {
+      answerRef.current = text;
+      setAnswer(text);
+    },
+    { kind: 'place' },
+  );
   const { start: startListening, isSupported } = speech;
-
-  // 들은 이름이 써지는 모습 (움직임 줄이기면 바로 보여 준다)
-  useEffect(() => {
-    const reduce = window.matchMedia?.(
-      '(prefers-reduced-motion: reduce)',
-    ).matches;
-    if (reduce) {
-      setTyped(name);
-      return;
-    }
-    const frames = typingFrames(name);
-    let index = 0;
-    setTyped('');
-    const timer = window.setInterval(() => {
-      setTyped(frames[index] ?? name);
-      index += 1;
-      if (index >= frames.length) window.clearInterval(timer);
-    }, TYPING_MS);
-    return () => window.clearInterval(timer);
-  }, [name]);
 
   // 소리로 묻고, 다 말하면 듣기 시작한다
   const latest = useRef({ isSupported, startListening });
@@ -147,7 +130,7 @@ const VoicePlaceAsk: React.FC<VoicePlaceAskProps> = ({
 
   return (
     <div className="text-center">
-      <p className="text-[11px] text-gray-500">들은 말</p>
+      <p className="text-base text-gray-600">들은 말</p>
       <p
         aria-label={name}
         className="mt-0.5 flex min-h-10 items-center justify-center text-3xl font-extrabold tracking-tight text-gray-900"
@@ -163,22 +146,27 @@ const VoicePlaceAsk: React.FC<VoicePlaceAskProps> = ({
           type="button"
           onClick={listenAgain}
           aria-label={speech.isListening ? '듣는 중' : '다시 말하기'}
-          className={`mx-auto mt-2 flex h-14 w-14 items-center justify-center rounded-full bg-[#6B46C1] text-white transition-shadow ${
+          className={`mx-auto mt-2 flex h-20 w-20 items-center justify-center rounded-full bg-[#6B46C1] text-white transition-shadow ${
             speech.isListening
               ? 'shadow-[0_0_0_10px_#F1EDFA] motion-safe:animate-pulse'
               : 'shadow-[0_0_0_6px_#F1EDFA]'
           }`}
         >
-          <MicIcon size={24} />
+          <MicIcon size={36} />
         </button>
       )}
-      <p aria-live="polite" className="mt-2 min-h-5 text-sm text-[#553C9A]">
+      <p
+        aria-live="polite"
+        className="mt-4 min-h-7 text-xl leading-snug font-bold break-keep text-[#553C9A]"
+      >
         {speech.isListening
-          ? answer || '듣고 있어요'
+          ? speech.isTranscribing
+            ? '알아듣고 있어요. 잠깐만요'
+            : answer || '듣고 있어요'
           : hint || (speech.error ? SPEECH_ERROR_TEXT[speech.error] : answer)}
       </p>
-      <p className="mt-1 text-xs text-gray-500">
-        <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-500">
+      <p className="mt-1 text-base text-gray-600">
+        <span className="mr-1.5 rounded bg-gray-100 px-1.5 py-0.5 text-sm font-bold text-gray-600">
           예시
         </span>
         “추천대로” · “맨 아래” · “3번”

@@ -10,30 +10,46 @@ import {
   type FoodNameCheck,
 } from '@/app/lib/items/foodVocabulary';
 import { ITEM_NAME_MAX } from '@/app/lib/schemas/item';
+import type { SpokenItem } from '@/app/lib/schemas/transcribe';
+import { parseSpokenItem } from '@/app/lib/speech/spokenItem';
 import { useSpeechInput } from '@/app/lib/speech/useSpeechInput';
 
 interface Options {
   // 집마다 쓰는 이름 (이 냉장고에 넣은 적 있는 이름 등)
   knownNames?: readonly string[];
-  // 식재료 이름으로 확인된 이름 (고친 이름 포함)
-  onAccept: (name: string) => void;
+  // 넣기로 한 이름과 말한 수량, 단위. 다 넣었으면 close로 큰 창을 닫는다 (실패하면 창이 남아 다시 누를 수 있다)
+  onAccept: (item: SpokenItem, close: () => void) => void;
+  // 아는 식재료 이름이면 "추가하기"를 기다리지 않고 바로 넘긴다 (다음 화면이 이름을 다시 보여 줄 때)
+  acceptsKnown?: boolean;
 }
 
-export function useVoiceFoodName({ knownNames = [], onAccept }: Options) {
+export function useVoiceFoodName({
+  knownNames = [],
+  onAccept,
+  acceptsKnown = false,
+}: Options) {
   // 지금 들리는 글자 (확인 전)
   const [heard, setHeard] = useState('');
-  // 다 들은 뒤 확인 결과. 고쳤거나 모르는 이름일 때만 남겨 안내한다
+  // 다 들은 뒤 확인 결과. 큰 창에 보여 주고 "추가하기"를 기다린다
   const [check, setCheck] = useState<FoodNameCheck | null>(null);
   const heardRef = useRef('');
-  const speech = useSpeechInput(text => {
-    const next = text.slice(0, ITEM_NAME_MAX);
-    heardRef.current = next;
-    setHeard(next);
-  });
-  const latest = useRef({ knownNames, onAccept });
+  // 말한 수량과 단위. 창에는 이름만 보여 주고, 넣을 때 함께 넘긴다
+  const amountRef = useRef<Omit<SpokenItem, 'name'>>({ quantity: 1 });
+  const speech = useSpeechInput(
+    (text, item) => {
+      // "양파 대 두 개 추가해줘"라고 말해도 이름만 보여 준다
+      const { name, ...amount } = item ?? parseSpokenItem(text);
+      const next = name.slice(0, ITEM_NAME_MAX);
+      amountRef.current = amount;
+      heardRef.current = next;
+      setHeard(next);
+    },
+    { kind: 'food' },
+  );
+  const latest = useRef({ knownNames, onAccept, acceptsKnown });
   useEffect(() => {
-    latest.current = { knownNames, onAccept };
-  }, [knownNames, onAccept]);
+    latest.current = { knownNames, onAccept, acceptsKnown };
+  }, [knownNames, onAccept, acceptsKnown]);
 
   // 듣기가 끝나면 한 번 확인한다
   const wasListening = useRef(false);
@@ -49,9 +65,15 @@ export function useVoiceFoodName({ knownNames = [], onAccept }: Options) {
     setHeard('');
     if (!spoken) return;
     const result = checkFoodName(spoken, latest.current.knownNames);
-    if (result.status !== 'unknown') latest.current.onAccept(result.name);
+    if (latest.current.acceptsKnown && result.status !== 'unknown') {
+      latest.current.onAccept(
+        { name: result.name, ...amountRef.current },
+        () => {},
+      );
+      return;
+    }
     // 상태 변화(듣기 끝)에 맞춰 한 번만 확인 결과를 남긴다
-    setCheck(result.status === 'known' ? null : result);
+    setCheck(result);
   }, [speech.isListening]);
 
   const start = () => {
@@ -61,15 +83,23 @@ export function useVoiceFoodName({ knownNames = [], onAccept }: Options) {
     speech.start();
   };
 
+  // 취소하면 이미 들린 글자도 버린다
+  const cancel = () => {
+    heardRef.current = '';
+    setHeard('');
+    setCheck(null);
+    speech.cancel();
+  };
+
   return {
-    speech: { ...speech, start },
+    speech: { ...speech, start, cancel },
     heard,
     check,
-    // 모르는 이름이어도 그대로 넣기
-    acceptHeard: () => {
-      if (check?.status === 'unknown') onAccept(check.heard);
-      setCheck(null);
+    // 큰 창의 "추가하기". 모르는 이름이어도 들은 그대로 넣는다
+    accept: () => {
+      if (!check) return;
+      const name = check.status === 'unknown' ? check.heard : check.name;
+      onAccept({ name, ...amountRef.current }, () => setCheck(null));
     },
-    clearCheck: () => setCheck(null),
   };
 }

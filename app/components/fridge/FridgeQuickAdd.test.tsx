@@ -60,6 +60,35 @@ describe('FridgeQuickAdd', () => {
     expect(screen.queryByRole('button', { name: '사진으로 찾기' })).toBeNull();
   });
 
+  it('아이폰에서는 마이크를 누르면 입력창을 열고 키보드의 마이크를 안내한다', () => {
+    const start = vi.fn();
+    vi.stubGlobal(
+      'webkitSpeechRecognition',
+      class {
+        start = start;
+      },
+    );
+    const agent = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1',
+      );
+    render(<FridgeQuickAdd category="fridge" items={[]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '말하기' }));
+    expect(document.activeElement).toBe(input());
+    expect(screen.getByText(/아래 키보드의/)).toBeTruthy();
+    expect(start).not.toHaveBeenCalled();
+
+    // 받아쓰기가 붙인 마침표는 떼고 넣는다
+    fireEvent.change(input(), { target: { value: '우유.' } });
+    expect(screen.queryByText(/아래 키보드의/)).toBeNull();
+    submit();
+    expect(mutate.mock.calls[0][0]).toMatchObject({ name: '우유' });
+    agent.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   // 말한 글자를 차례로 들려준 뒤 끝내는 가짜 음성 인식 (말하는 도중 "오" → 끝에 "오이")
   const fakeRecognition = (transcripts: string[]) =>
     class FakeRecognition {
@@ -89,44 +118,73 @@ describe('FridgeQuickAdd', () => {
   const speak = async (transcripts: string[]) => {
     vi.stubGlobal('webkitSpeechRecognition', fakeRecognition(transcripts));
     render(<FridgeQuickAdd category="fridge" items={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: '말로 넣기' }));
+    fireEvent.click(screen.getByRole('button', { name: '말하기' }));
   };
 
-  it('말하는 동안에는 등록할 수 없고, 다 들은 뒤 식재료 이름이면 입력창에 넣는다', async () => {
-    await speak(['오', '오이.']);
-    // 말하는 도중에는 + 가 등록 버튼이 되지 않는다
-    await waitFor(() =>
-      expect(screen.getByText(/듣고 있어요: ‘오’/)).toBeTruthy(),
-    );
-    expect(screen.queryByRole('button', { name: '식재료 추가' })).toBeNull();
+  const word = (text: string) =>
+    waitFor(() => expect(screen.getByText(text)).toBeTruthy());
 
-    await waitFor(() =>
-      expect((input() as HTMLInputElement).value).toBe('오이'),
+  it('말하는 단어를 보여 주고, 다 들은 뒤 큰 창의 "추가하기"로 바로 넣는다. 입력창은 그대로다', async () => {
+    mutate.mockImplementation((_input, options) =>
+      options.onSuccess({ id: '9' }),
     );
-    expect(screen.getByRole('button', { name: '식재료 추가' })).toBeTruthy();
-    expect(mutate).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
-  });
+    await speak(['오', '오', '오', '오이.']);
+    await word('오');
+    expect(screen.queryByRole('button', { name: '추가하기' })).toBeNull();
 
-  it('식재료가 아닌 말로 들리면 넣지 않고 다시 말할지 묻는다', async () => {
-    await speak(['오']);
-    await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toContain(
-        '‘오’는 식재료 이름이 아닌 것 같아요',
-      ),
-    );
+    fireEvent.click(await screen.findByRole('button', { name: '추가하기' }));
+    expect(mutate.mock.calls[0][0]).toMatchObject({ name: '오이' });
+    expect(mutate).toHaveBeenCalledTimes(1);
     expect((input() as HTMLInputElement).value).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: '그대로 넣기' }));
-    expect((input() as HTMLInputElement).value).toBe('오');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: '식재료 추가' })).toBeNull();
     vi.unstubAllGlobals();
   });
 
-  it('한 글자 틀리게 들리면 아는 이름으로 고쳐 넣는다', async () => {
+  it('"당근 추가해줘"라고 말하면 당근만 보여 주고 당근으로 넣는다', async () => {
+    await speak(['당근', '당근 추가해 줘.']);
+    fireEvent.click(await screen.findByRole('button', { name: '추가하기' }));
+    await word('당근');
+    expect(mutate.mock.calls[0][0]).toMatchObject({ name: '당근' });
+    vi.unstubAllGlobals();
+  });
+
+  it('"배추 두 포기 추가해줘"라고 말하면 배추만 보여 주고 2포기로 넣는다', async () => {
+    await speak(['배추 두 포기 추가해 줘.']);
+    fireEvent.click(await screen.findByRole('button', { name: '추가하기' }));
+    await word('배추');
+    expect(mutate.mock.calls[0][0]).toMatchObject({
+      name: '배추',
+      quantity: 2,
+      unit: '포기',
+    });
+    vi.unstubAllGlobals();
+  });
+
+  it('넣지 못하면 큰 창이 남아 있고, 취소하면 아무것도 넣지 않고 닫는다', async () => {
+    mutate.mockImplementation(() => {});
+    await speak(['우유']);
+    fireEvent.click(await screen.findByRole('button', { name: '추가하기' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('식재료가 아닌 말로 들리면 알려 주고, 그래도 추가하기를 누르면 그대로 넣는다', async () => {
+    await speak(['오']);
+    await word('식재료가 아닌 것 같아요');
+    expect(screen.getByRole('button', { name: '다시 말하기' })).toBeTruthy();
+    expect(mutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '추가하기' }));
+    expect(mutate.mock.calls[0][0]).toMatchObject({ name: '오' });
+    vi.unstubAllGlobals();
+  });
+
+  it('한 글자 틀리게 들리면 아는 이름으로 고쳐 맞는지 묻는다', async () => {
     await speak(['파프리가']);
-    await waitFor(() =>
-      expect((input() as HTMLInputElement).value).toBe('파프리카'),
-    );
-    expect(screen.getByText(/‘파프리가’를 ‘파프리카’/)).toBeTruthy();
+    await word('추가할 식재료가 맞나요?');
+    await word('파프리카');
     vi.unstubAllGlobals();
   });
 
@@ -135,7 +193,7 @@ describe('FridgeQuickAdd', () => {
       options.onSuccess({ id: '9' }),
     );
     // 처음 듣기는 이름, 두 번째 듣기(시트가 연 마이크)는 자리
-    const turns = [['오이'], ['3번']];
+    const turns = [['오이 두 개 추가해줘'], ['3번']];
     let turn = 0;
     const Base = fakeRecognition([]);
     class TurnRecognition extends Base {
@@ -162,7 +220,7 @@ describe('FridgeQuickAdd', () => {
         placeCounts={{ fridge: 5, freezer: 3, pantry: 2 }}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: '말로 넣기' }));
+    fireEvent.click(screen.getByRole('button', { name: '말하기' }));
 
     const dialog = await screen.findByRole('dialog', {
       name: '오이! 어디에 넣을까요?',
@@ -174,6 +232,8 @@ describe('FridgeQuickAdd', () => {
     await waitFor(() =>
       expect(mutate.mock.calls[0]?.[0]).toMatchObject({
         name: '오이',
+        quantity: 2,
+        unit: '개',
         shelf: 3,
       }),
     );

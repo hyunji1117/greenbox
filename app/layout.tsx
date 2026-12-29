@@ -12,6 +12,7 @@ import UpdateWatcher from './_client/UpdateWatcher';
 import NativeAppReady from './_client/NativeAppReady';
 import { APP_NAME, APP_SHORT_NAME } from '@/app/lib/brand';
 import QueryProvider from '@/app/lib/query/QueryProvider';
+import VoiceConsentHost from '@/app/components/common/VoiceConsentHost';
 import DevServerBadge from '@/app/components/common/DevServerBadge';
 
 // 외부 CSS로 불러오면 글꼴 CSS를 받을 때까지 화면이 멈추고, 글꼴이 올 때까지 글자가 보이지 않는다.
@@ -71,6 +72,7 @@ export default function RootLayout({
 
         <PushSubscriber />
         <QueryProvider>{children}</QueryProvider>
+        <VoiceConsentHost />
       </body>
     </html>
   );

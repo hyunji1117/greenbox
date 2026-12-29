@@ -32,6 +32,7 @@ vi.mock('@/app/lib/speech/useSpeechInput', async () => {
         error: null,
         start: () => setIsListening(true),
         stop: () => setIsListening(false),
+        cancel: () => setIsListening(false),
       };
     },
   };
@@ -52,7 +53,7 @@ const renderCard = () => {
 const speakAndEnd = (text: string) => {
   fireEvent.click(screen.getByRole('button', { name: /동의하고 말로 보내기/ }));
   act(() => speech.onText(text));
-  fireEvent.click(screen.getByRole('button', { name: /멈춤/ }));
+  fireEvent.click(screen.getByRole('button', { name: '다 말했어요' }));
 };
 
 beforeEach(() => {

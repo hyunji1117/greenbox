@@ -1,10 +1,14 @@
 // app/lib/storage/ShoppingListStorage.ts
 // 장바구니 및 즐겨찾기 데이터를 localStorage에 저장하는 클래스
 
+import type { Unit } from '@/app/lib/items/units';
+
 interface ShoppingListItem {
   id: number;
   name: string;
   quantity: number;
+  // 말로 담을 때 말한 단위. 없으면 이름으로 정한다
+  unit?: Unit;
   completed: boolean;
 }
 
@@ -15,6 +19,7 @@ interface FavoriteItem {
     id: number;
     name: string;
     quantity: number;
+    unit?: Unit;
   }>;
 }
 class ShoppingListStorage {

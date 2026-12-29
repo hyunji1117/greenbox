@@ -3,11 +3,11 @@
 // 값은 Vercel 환경변수로 배포 없이 바꿀 수 있다. 아래 숫자는 기본값이다
 // 하루 값은 어떤 기능도 20을 넘지 않게 코드에서 자른다
 
-export type LimitedKind = 'recipe' | 'image' | 'vision';
+export type LimitedKind = 'recipe' | 'image' | 'vision' | 'voice';
 
 export interface Limit {
   day: number;
-  // 한 달(최근 30일). 사진 찾기는 서버 메모리로만 세어 한 달 한도가 없다
+  // 한 달(최근 30일). 사진 찾기와 말로 넣기는 서버 메모리로만 세어 한 달 한도가 없다
   month: number | null;
 }
 
@@ -17,12 +17,14 @@ const DEFAULTS: Record<LimitedKind, Limit> = {
   recipe: { day: 10, month: 100 },
   image: { day: 20, month: 150 },
   vision: { day: 20, month: null },
+  voice: { day: 20, month: null },
 };
 
 const ENV: Record<LimitedKind, { day: string; month?: string }> = {
   recipe: { day: 'RECIPE_DAILY_LIMIT', month: 'RECIPE_MONTHLY_LIMIT' },
   image: { day: 'IMAGE_DAILY_LIMIT', month: 'IMAGE_MONTHLY_LIMIT' },
   vision: { day: 'VISION_DAILY_LIMIT' },
+  voice: { day: 'VOICE_DAILY_LIMIT' },
 };
 
 // 0 이상의 정수만 받는다. 잘못된 값이면 기본값

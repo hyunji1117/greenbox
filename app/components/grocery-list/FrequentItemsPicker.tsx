@@ -8,12 +8,16 @@ import React, { useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { Check, Plus, SearchIcon, XIcon } from 'lucide-react';
 import InputAddActions from '@/app/components/common/InputAddActions';
+import KeyboardMicHint from '@/app/components/common/KeyboardMicHint';
+import { useKeyboardMic } from '@/app/lib/speech/keyboardMic';
+import { toSearchText } from '@/app/lib/speech/useSpeechInput';
 import PhotoAddSheet from '@/app/components/fridge/PhotoAddSheet';
 import { usePhotoConsent } from '@/app/components/fridge/PhotoConsentSheet';
 import SegmentedTabs, { SURFACE } from '@/app/components/common/SegmentedTabs';
 import { mockItems, type FridgeItem } from '@/app/data/mockItems';
 import { findByName } from '@/app/lib/items/nameMatch';
 import { ITEM_NAME_MAX } from '@/app/lib/schemas/item';
+import type { Unit } from '@/app/lib/items/units';
 import { useVoiceFoodName } from '@/app/lib/speech/useVoiceFoodName';
 import VoiceCheckNotice from '@/app/components/common/VoiceCheckNotice';
 
@@ -39,7 +43,8 @@ function imageUrl(item: FridgeItem): string {
 }
 
 interface FrequentItemsPickerProps {
-  onPick: (name: string) => void;
+  // 말로 담으면 말한 수량과 단위도 함께 온다
+  onPick: (name: string, quantity?: number, unit?: Unit) => void;
   // 담은 카드를 다시 누르면 리스트에서 뺀다 (수량은 위쪽 리스트에서 바꾼다)
   onUnpick: (name: string) => void;
   // 사진에서 찾아 고른 식재료를 한 번에 담는다
@@ -64,10 +69,20 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   // 사진으로 담기: 사진 속 식재료를 찾아 골라서 리스트에 한 번에 담는다
   const cameraRef = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
   // 처음 한 번은 사진을 AI로 보낸다고 알리고 동의를 받은 뒤 카메라를 연다 (다시 찍기도 같은 길)
   const photoConsent = usePhotoConsent(() => cameraRef.current?.click());
-  const [photo, setPhoto] = useState<File | null>(null);
-  const keyword = query.trim();
+  // 말한 이름은 큰 창에서 확인하고 "추가하기"를 누르면 바로 담는다. 찾기 칸은 그대로 둔다
+  const voice = useVoiceFoodName({
+    onAccept: ({ name, quantity, unit }, close) => {
+      onPick(name, quantity, unit);
+      close();
+    },
+  });
+  const speech = voice.speech;
+  const keyboardMic = useKeyboardMic(inputRef);
+  // 키보드 받아쓰기는 끝에 마침표를 붙이기도 해서 떼고 찾는다
+  const keyword = speech.usesKeyboard ? toSearchText(query) : query.trim();
   // 찾는 동안에는 종류와 상관없이 이름에 들어간 식재료를 모두 보여 준다 (탭에 없는 기타 품목 포함)
   const items = useMemo(
     () =>
@@ -77,9 +92,6 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
     [keyword, activeCategory],
   );
   const hasExactMatch = items.some(item => item.name === keyword);
-  // 말한 이름은 다 들은 뒤 식재료 이름인지 확인하고 찾기 칸에 넣는다 (잘못 들은 말이 그대로 담기지 않게)
-  const voice = useVoiceFoodName({ onAccept: setQuery });
-  const speech = voice.speech;
 
   const addTyped = () => {
     if (!keyword) return;
@@ -98,13 +110,22 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
         }}
         className="mb-3 flex h-12 items-center gap-2 rounded-2xl bg-white pr-1 pl-4 shadow-[0_4px_20px_rgba(75,47,140,0.07)] ring-1 ring-black/5 transition-shadow duration-200 focus-within:shadow-[0_0_0_4px_rgba(107,70,193,0.12)] focus-within:ring-[#A794D6]"
       >
-        <SearchIcon size={18} className="shrink-0 text-gray-400" aria-hidden />
+        {/* 좁은 화면에서는 안내 글자가 잘리지 않게 돋보기를 뺀다 */}
+        <SearchIcon
+          size={18}
+          className="shrink-0 text-gray-400 max-[359px]:hidden"
+          aria-hidden
+        />
         {/* iOS Safari는 16px 미만 입력창을 누르면 화면을 확대하므로 text-base를 유지한다 */}
         <input
           ref={inputRef}
           type="search"
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          onChange={event => {
+            setQuery(event.target.value);
+            keyboardMic.close();
+          }}
+          onBlur={keyboardMic.close}
           aria-label="살 식재료 이름"
           placeholder="식재료 직접 추가"
           maxLength={ITEM_NAME_MAX}
@@ -129,6 +150,7 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
           submitLabel="적은 이름 리스트에 추가하기"
           onCamera={photoConsent.request}
           speech={speech}
+          onKeyboardMic={keyboardMic.open}
         />
       </form>
       {/* 휴대폰에서는 뒤쪽 카메라를 바로 열고, PC에서는 사진 파일을 고른다 */}
@@ -155,13 +177,20 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
       />
       {/* 화면 읽기 프로그램에도 듣는 중과 오류를 알린다 */}
       <div className="-mt-1 mb-3">
+        <KeyboardMicHint
+          isShown={keyboardMic.isHinting}
+          onClose={keyboardMic.close}
+        />
         <VoiceCheckNotice
           isListening={speech.isListening}
+          isTranscribing={speech.isTranscribing}
           heard={voice.heard}
           check={voice.check}
           error={speech.error}
+          onStop={speech.stop}
+          onCancel={speech.cancel}
           onRetry={speech.start}
-          onAcceptHeard={voice.acceptHeard}
+          onAccept={voice.accept}
           listeningHint="식재료 이름을 말해 주세요"
         />
       </div>
@@ -175,7 +204,9 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
             className={`mb-3 flex min-h-12 w-full items-center gap-2 px-4 text-left text-sm font-medium text-[#553C9A] ${SURFACE}`}
           >
             <Plus size={18} className="shrink-0" />
-            <span className="min-w-0 truncate">‘{keyword}’ 리스트에 추가하기</span>
+            <span className="min-w-0 truncate">
+              ‘{keyword}’ 리스트에 추가하기
+            </span>
           </button>
         )
       ) : (

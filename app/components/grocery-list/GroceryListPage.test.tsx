@@ -1,13 +1,20 @@
 // app/components/grocery-list/GroceryListPage.test.tsx
 
 import React from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import shoppingListStorage from '@/app/lib/storage/ShoppingListStorage';
 import GroceryListPage from './GroceryListPage';
 
+const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }));
 vi.mock('@/app/lib/items/useItems', () => ({
-  useAddPurchasedItems: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddPurchasedItems: () => ({ mutateAsync, isPending: false }),
   useItems: () => ({ data: [] }),
 }));
 // 목록 보기 냉장고 (선반 보기면 구매 완료 때 자리를 정하는 시트를 연다)
@@ -111,5 +118,53 @@ describe('GroceryListPage', () => {
     expect(
       screen.queryByRole('button', { name: '시금치 리스트에 담기' }),
     ).toBeNull();
+  });
+
+  it('말한 수량과 단위로 담고, 냉장고에 넣을 때도 그대로 넘긴다', async () => {
+    let said = '';
+    vi.stubGlobal(
+      'webkitSpeechRecognition',
+      class {
+        onresult: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          setTimeout(() => {
+            this.onresult?.({
+              results: [Object.assign([{ transcript: said }], {})],
+            });
+            this.onend?.();
+          }, 10);
+        }
+        stop() {}
+        abort() {}
+      },
+    );
+    mutateAsync.mockResolvedValue([true]);
+    render(<GroceryListPage />);
+    const speak = async (text: string) => {
+      said = text;
+      fireEvent.click(screen.getByRole('button', { name: '말하기' }));
+      fireEvent.click(await screen.findByRole('button', { name: '추가하기' }));
+    };
+    const quantity = () =>
+      (screen.getByRole('textbox', { name: '배추 수량' }) as HTMLInputElement)
+        .value;
+
+    await speak('배추 두 포기 추가해줘');
+    expect(quantity()).toBe('2');
+    // 같은 단위면 더하고, 다른 단위면 나중에 말한 것으로 바꾼다
+    await speak('배추 한 포기 추가해줘');
+    expect(quantity()).toBe('3');
+    await speak('배추 두 통 추가해줘');
+    expect(quantity()).toBe('2');
+
+    fireEvent.click(screen.getByRole('button', { name: '배추 구매 표시' }));
+    fireEvent.click(screen.getByRole('button', { name: /냉장고에 넣기/ }));
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith([
+        { name: '배추', category: 'fridge', quantity: 2, unit: '통' },
+      ]),
+    );
+    vi.unstubAllGlobals();
   });
 });

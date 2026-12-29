@@ -7,15 +7,21 @@
 // 보낸 뒤 고마움 화면은 4초 뒤 저절로 닫힌다
 
 import React, { useEffect, useRef, useState } from 'react';
+import VoicePanel from '@/app/components/common/VoicePanel';
+import KeyboardMicHint from '@/app/components/common/KeyboardMicHint';
+import { useKeyboardMic } from '@/app/lib/speech/keyboardMic';
 import PolicyLink from '@/app/components/common/PolicyLink';
-import { MessageSquareHeartIcon, MicIcon, SquareIcon } from 'lucide-react';
+import { MessageSquareHeartIcon, MicIcon } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
 import { z } from 'zod';
 import BottomSheet from '@/app/components/common/BottomSheet';
 import { SURFACE } from '@/app/components/common/SegmentedTabs';
 import { track } from '@/app/lib/analytics/gtag';
 import { apiFetch } from '@/app/lib/api/apiFetch';
-import { useSpeechInput } from '@/app/lib/speech/useSpeechInput';
+import {
+  SPEECH_ERROR_TEXT,
+  useSpeechInput,
+} from '@/app/lib/speech/useSpeechInput';
 import {
   FEEDBACK_TEXT_MAX,
   type CreateFeedback,
@@ -61,10 +67,19 @@ const FeedbackCard: React.FC = () => {
   const sentAutoRef = useRef(false);
   // 말하기 시작할 때 이미 써 둔 글. 인식된 말은 그 뒤에 붙인다
   const baseRef = useRef('');
-  const speech = useSpeechInput(spoken => {
-    const base = baseRef.current;
-    setText((base ? `${base} ` : '') + spoken);
-  });
+  // 이번에 들은 말 (큰 창에 보여 준다)
+  const [heard, setHeard] = useState('');
+  const speech = useSpeechInput(
+    spoken => {
+      setHeard(spoken);
+      const base = baseRef.current;
+      setText(((base ? `${base} ` : '') + spoken).slice(0, FEEDBACK_TEXT_MAX));
+    },
+    { maxMs: 30_000, silenceMs: 1500 },
+  );
+  // 아이폰과 아이패드: 말로 적은 뒤 직접 보내기를 누른다 (저절로 보내지 않는다)
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const keyboardMic = useKeyboardMic(textRef);
   const send = useMutation({
     mutationFn: (input: CreateFeedback) =>
       apiFetch('/api/feedback', NoContent, { method: 'POST', body: input }),
@@ -81,6 +96,7 @@ const FeedbackCard: React.FC = () => {
 
   const startVoice = () => {
     baseRef.current = text.trim();
+    setHeard('');
     setUsedVoice(true);
     setVoiceSend(true);
     setAutoSendPending(false);
@@ -118,7 +134,7 @@ const FeedbackCard: React.FC = () => {
   };
 
   const close = () => {
-    speech.stop();
+    speech.cancel();
     setIsOpen(false);
     setIsSent(false);
     stopAutoSend();
@@ -173,9 +189,12 @@ const FeedbackCard: React.FC = () => {
           <>
             {/* iOS Safari는 16px 미만 입력창을 누르면 화면을 확대하므로 17px로 쓴다 */}
             <textarea
+              ref={textRef}
+              onBlur={keyboardMic.close}
               value={text}
               onChange={e => {
                 setText(e.target.value);
+                keyboardMic.close();
                 // 글을 고치기 시작하면 저절로 보내지 않는다
                 if (autoSendPending) stopAutoSend();
               }}
@@ -187,13 +206,13 @@ const FeedbackCard: React.FC = () => {
             />
             <div className="mt-1 flex items-center justify-between text-xs text-gray-400">
               <span>
-                {speech.isListening
-                  ? '듣고 있어요. 말을 마치면 3초 뒤 저절로 보내요'
-                  : speech.error === 'denied'
-                    ? '마이크 권한이 없어요. 기기 설정에서 허용해 주세요'
-                    : speech.error
-                      ? '말을 알아듣지 못했어요. 다시 해 주세요'
-                      : ''}
+                {speech.error && !speech.isListening && (
+                  <span className="text-base font-bold text-red-600">
+                    {speech.error === 'denied' || speech.error === 'keyboard'
+                      ? SPEECH_ERROR_TEXT[speech.error]
+                      : '말을 알아듣지 못했어요. 다시 해 주세요'}
+                  </span>
+                )}
               </span>
               <span className="tabular-nums">
                 {text.length}/{FEEDBACK_TEXT_MAX}
@@ -225,27 +244,41 @@ const FeedbackCard: React.FC = () => {
                 </span>
               </div>
             )}
+            <KeyboardMicHint
+              isShown={keyboardMic.isHinting}
+              onClose={keyboardMic.close}
+            />
+            {speech.usesKeyboard && (
+              <button
+                type="button"
+                onClick={keyboardMic.open}
+                className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-medium text-[#553C9A] ring-1 ring-black/10"
+              >
+                <MicIcon size={16} /> 말로 적기
+              </button>
+            )}
             {speech.isSupported && !autoSendPending && (
               <button
                 type="button"
-                onClick={speech.isListening ? speech.stop : startVoice}
-                className={`mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium ${
-                  speech.isListening
-                    ? 'bg-red-50 text-red-600'
-                    : 'bg-white text-[#553C9A] ring-1 ring-black/10'
-                }`}
+                onClick={startVoice}
+                className="mt-2 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-[#F1EDFA] text-lg font-bold text-[#553C9A] ring-1 ring-[#A794D6] active:bg-[#E6DFF7]"
               >
-                {speech.isListening ? (
-                  <>
-                    <SquareIcon size={16} /> 멈춤
-                  </>
-                ) : (
-                  <>
-                    <MicIcon size={16} /> 동의하고 말로 보내기
-                  </>
-                )}
+                <MicIcon size={24} aria-hidden /> 동의하고 말로 보내기
               </button>
             )}
+            <VoicePanel
+              isOpen={speech.isListening}
+              isTranscribing={speech.isTranscribing}
+              heard={heard}
+              hint="의견을 말해 주세요. 다 말하면 3초 뒤 보내요"
+              onDone={speech.stop}
+              onCancel={() => {
+                // 말하기 전에 적어 둔 글로 되돌리고 보내지 않는다
+                setText(baseRef.current);
+                setVoiceSend(false);
+                speech.cancel();
+              }}
+            />
             <p className="mt-3 px-1 text-xs text-gray-500">
               보낸 내용은 서비스 개선에만 쓰고 1년 뒤 지워요. 운영자 메일로 모아
               보기 위해 Resend(미국)를 거쳐요.{' '}

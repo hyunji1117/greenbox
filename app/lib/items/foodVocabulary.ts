@@ -174,6 +174,11 @@ function oneEditApart(a: string, b: string): boolean {
   return edits + (a.length - i) + (b.length - j) <= 1;
 }
 
+// 아는 식재료 이름과 똑같은지 (앞뒤에 붙은 말이 없는지)
+export function isFoodWord(text: string): boolean {
+  return vocabulary([]).includes(normalizeName(text));
+}
+
 export type FoodNameCheck =
   | { status: 'known'; name: string }
   | { status: 'corrected'; name: string; heard: string }
