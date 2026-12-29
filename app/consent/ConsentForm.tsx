@@ -6,7 +6,7 @@
 // 탈퇴 요청은 방침에 적힌 이메일로 받는다. 동의 화면에서 탈퇴를 권하지 않는다
 
 import React, { useState, useTransition } from 'react';
-import Link from 'next/link';
+import PolicyLink from '@/app/components/common/PolicyLink';
 import ConsentChecklist from '@/app/components/auth/ConsentChecklist';
 import { privacyLink } from '@/app/lib/consent/privacyLink';
 import { agreeToCurrentPolicy, declineConsent } from '@/app/auth/actions';
@@ -74,13 +74,12 @@ const ConsentForm: React.FC<ConsentFormProps> = ({
         {/* 왼쪽은 방침 원문, 오른쪽은 나가기. 고를 수 있게 두되 거절을 앞세우지 않는다 */}
         {/* 시작과 끝을 위의 동의 상자 안쪽 글자(테두리 1px + 안쪽 여백 16px)와 맞춘다 */}
         <div className="flex items-center justify-between px-[17px]">
-          <Link
+          <PolicyLink
             href={policy.href}
-            target="_blank"
             className="flex h-10 items-center text-sm font-semibold text-[#553C9A] underline underline-offset-4"
           >
             {policy.label}
-          </Link>
+          </PolicyLink>
           <button
             type="button"
             onClick={handleDecline}

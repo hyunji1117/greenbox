@@ -2,7 +2,7 @@
 // 로그인, 동의 화면 공통 틀 (로고, 제목, 설명, 하단 방침 링크)
 
 import React from 'react';
-import Link from 'next/link';
+import PolicyLink from '@/app/components/common/PolicyLink';
 import BrandLogo from '@/app/components/common/BrandLogo';
 
 interface AuthShellProps {
@@ -43,9 +43,8 @@ const AuthShell: React.FC<AuthShellProps> = ({
 
       {!hideFooter && (
         <footer className={`text-center ${strongPrivacyLink ? '-mt-6' : ''}`}>
-          <Link
+          <PolicyLink
             href="/privacy"
-            target="_blank"
             className={
               strongPrivacyLink
                 ? 'inline-flex h-10 items-center text-sm text-[#553C9A] underline underline-offset-4'
@@ -53,7 +52,7 @@ const AuthShell: React.FC<AuthShellProps> = ({
             }
           >
             개인정보처리방침
-          </Link>
+          </PolicyLink>
         </footer>
       )}
     </div>

@@ -1,7 +1,7 @@
 // app/privacy/PolicyBackButton.test.ts
 
 import { describe, expect, it } from 'vitest';
-import { backTarget } from './PolicyBackButton';
+import { backTarget, popupMode } from './PolicyBackButton';
 
 const origin = 'https://greenbox.example';
 
@@ -42,5 +42,14 @@ describe('backTarget', () => {
     expect(backTarget({ ...direct, referrer: '', historyLength: 2 })).toBe(
       'home',
     );
+  });
+});
+
+describe('popupMode', () => {
+  it('화면 위에 띄워 연 방식을 읽는다', () => {
+    expect(popupMode('?popup=tab')).toBe('tab');
+    expect(popupMode('?changedSince=2026-11-01&popup=app')).toBe('app');
+    expect(popupMode('')).toBeNull();
+    expect(popupMode('?popup=other')).toBeNull();
   });
 });

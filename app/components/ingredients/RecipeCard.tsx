@@ -5,7 +5,7 @@
 // 처음 만들거나 열 때 한 번, 품목 이름을 Anthropic, OpenAI(미국)로 보내는 것에 동의를 받는다 (방침 2026-11-09)
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import Link from 'next/link';
+import PolicyLink from '@/app/components/common/PolicyLink';
 import { ChefHat, ChevronRightIcon, Loader2Icon } from 'lucide-react';
 import { SURFACE } from '@/app/components/common/SegmentedTabs';
 import RecipeSheet from '@/app/components/ingredients/RecipeSheet';
@@ -145,12 +145,12 @@ const RecipeCard: React.FC = () => {
             OpenAI(미국)에 보내요. 누가 만들었는지는 보내지 않아요.
           </p>
           <div className="mt-2 flex items-center gap-2">
-            <Link
+            <PolicyLink
               href="/privacy"
               className="flex h-[42px] items-center px-1 text-xs text-gray-500 underline underline-offset-2"
             >
               개인정보처리방침
-            </Link>
+            </PolicyLink>
             <button
               type="button"
               onClick={() => setIsAsking(false)}

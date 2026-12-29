@@ -7,7 +7,7 @@
 // 보낸 뒤 고마움 화면은 4초 뒤 저절로 닫힌다
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import PolicyLink from '@/app/components/common/PolicyLink';
 import { MessageSquareHeartIcon, MicIcon, SquareIcon } from 'lucide-react';
 import { useMutation } from '@tanstack/react-query';
 import { z } from 'zod';
@@ -249,9 +249,12 @@ const FeedbackCard: React.FC = () => {
             <p className="mt-3 px-1 text-xs text-gray-500">
               보낸 내용은 서비스 개선에만 쓰고 1년 뒤 지워요. 운영자 메일로 모아
               보기 위해 Resend(미국)를 거쳐요.{' '}
-              <Link href="/privacy" className="underline underline-offset-2">
+              <PolicyLink
+                href="/privacy"
+                className="underline underline-offset-2"
+              >
                 개인정보처리방침
-              </Link>
+              </PolicyLink>
             </p>
             {send.isError && (
               <p role="alert" className="mt-2 text-xs text-red-500">

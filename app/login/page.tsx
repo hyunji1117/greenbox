@@ -5,7 +5,7 @@
 // 앱을 처음 연 사람이 무엇을 해 주는 앱인지 먼저 알 수 있게 하는 일 3가지를 보이고, 버튼은 엄지가 닿는 아래에 둔다
 
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import PolicyLink from '@/app/components/common/PolicyLink';
 import { BellRing, ShoppingBasket, UsersRound } from 'lucide-react';
 import BrandLogo from '@/app/components/common/BrandLogo';
 import LoginForm from './LoginForm';
@@ -73,13 +73,12 @@ export default function LoginPage() {
         <div className="mt-auto space-y-3 pt-10">
           <LoginForm />
           <p className="text-center">
-            <Link
+            <PolicyLink
               href="/privacy"
-              target="_blank"
               className="inline-flex h-10 items-center text-xs text-[#7b6d99] underline-offset-4 hover:underline"
             >
               개인정보처리방침
-            </Link>
+            </PolicyLink>
           </p>
         </div>
       </div>
