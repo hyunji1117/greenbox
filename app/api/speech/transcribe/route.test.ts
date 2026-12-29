@@ -1,7 +1,7 @@
 // @vitest-environment node
 // app/api/speech/transcribe/route.test.ts
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { currentPolicyVersion } from '@/app/lib/consent/policies';
 import { POST } from './route';
 
@@ -35,6 +35,9 @@ const speech = {
 let userId = 500;
 beforeEach(() => {
   vi.clearAllMocks();
+  // 방침이 시행된 뒤에만 녹음을 받는다
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-30T09:00:00+09:00'));
   userId += 1;
   mocks.auth.mockResolvedValue({
     registered: true,
@@ -42,6 +45,9 @@ beforeEach(() => {
     user: { id: String(userId) },
   });
   mocks.transcribe.mockResolvedValue({ status: 'ok', text: '우유.' });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('POST /api/speech/transcribe', () => {
@@ -52,6 +58,12 @@ describe('POST /api/speech/transcribe', () => {
     );
     mocks.auth.mockResolvedValue(null);
     expect((await post(speech)).status).toBe(401);
+    expect(mocks.transcribe).not.toHaveBeenCalled();
+  });
+
+  it('방침이 시행되기 전에는 목소리를 보내지 않는다', async () => {
+    vi.setSystemTime(new Date('2026-12-29T23:59:59+09:00'));
+    expect((await post(speech)).status).toBe(503);
     expect(mocks.transcribe).not.toHaveBeenCalled();
   });
 

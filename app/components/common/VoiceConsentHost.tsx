@@ -34,7 +34,8 @@ const VoiceConsentHost: React.FC = () => {
     >
       <p className="text-base leading-relaxed text-gray-700">
         말한 내용을 알아들으려고 목소리를 OpenAI(미국)의 AI로 보내요. 우리
-        서버에는 목소리를 저장하지 않아요.
+        서버에는 목소리를 저장하지 않고, OpenAI에는 확인용 기록이 최대 30일 남을
+        수 있어요. 동의하지 않으면 키보드로 입력할 수 있어요.
       </p>
       <div className="mt-4 flex items-center gap-2">
         <PolicyLink

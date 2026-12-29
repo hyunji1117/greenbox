@@ -95,6 +95,16 @@ export const POLICY_RELEASES: readonly PolicyRelease[] = [
     // 탈퇴 때 더 많이 지우는 변경이라 다시 동의받지 않고 배너로 알린다 (0013 개정, 애플 계정 삭제 안내)
     requiresConsent: false,
   },
+  {
+    version: '2026-12-30',
+    effectiveAt: '2026-12-30T00:00:00+09:00',
+    changes: [
+      '아이폰과 아이패드에서 말로 입력하면 목소리를 OpenAI(미국)로 보내 글자로 바꿔요',
+      '우리 서버에는 목소리를 저장하지 않고, OpenAI에는 확인용 기록이 최대 30일 남을 수 있어요',
+    ],
+    // 말로 입력하기는 원하는 사람만 쓰고, 처음 말할 때 따로 동의를 받는다 (VoiceConsentHost)
+    requiresConsent: false,
+  },
 ];
 
 // 레시피(품목 이름을 해외 AI로 보냄)를 방침에 넣은 버전. 이 버전이 시행되면 모두에게 연다
@@ -103,10 +113,9 @@ export const RECIPE_POLICY_VERSION = '2026-11-09';
 // 사진으로 등록(사진을 해외 AI로 보냄)을 방침에 넣은 버전. 이 버전으로 동의한 기기는 다시 묻지 않는다
 export const PHOTO_POLICY_VERSION = '2026-11-05';
 
-// 녹음한 목소리를 해외 AI(OpenAI)로 보내는 기능. 지금 방침은 "운영자는 음성을 받지 않습니다"라서 운영에서는 닫아 둔다
-// 방침 새 버전에 넣은 뒤 버전을 그 날짜로 바꾸고 연다 (2026-12-29)
-export const VOICE_POLICY_VERSION = 'dev-2026-12-29';
-export const VOICE_RECORDING_OPEN = process.env.NODE_ENV !== 'production';
+// 녹음한 목소리를 해외 AI(OpenAI)로 보내는 기능을 방침에 넣은 버전. 이 버전이 시행되면 모두에게 연다
+// 이 버전으로 동의한 기기는 다시 묻지 않는다 (voiceConsent.ts)
+export const VOICE_POLICY_VERSION = '2026-12-30';
 
 const effectiveTime = (release: PolicyRelease) =>
   new Date(release.effectiveAt).getTime();
@@ -134,6 +143,12 @@ export function latestPolicyVersion(now: number = Date.now()): string {
 
 // 다시 동의받지 않고 시행된 변경을 알리는 기간
 export const AMENDMENT_NOTICE_DAYS = 7;
+
+// 녹음해서 글자로 바꾸는 기능을 열었는지. 개발 서버에서는 시행 전에도 시험할 수 있게 연다
+export function isVoiceRecordingOpen(now: number = Date.now()): boolean {
+  if (process.env.NODE_ENV === 'development') return true;
+  return latestPolicyVersion(now) >= VOICE_POLICY_VERSION;
+}
 
 // 최근 7일 안에 다시 동의 없이 시행된 방침. 없으면 null
 export function recentAmendment(

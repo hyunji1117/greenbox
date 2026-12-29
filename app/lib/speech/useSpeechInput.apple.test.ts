@@ -41,10 +41,16 @@ const setup = () => {
 };
 
 beforeEach(() => {
+  // 방침이 시행된 뒤에만 녹음이 열린다
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-30T09:00:00+09:00'));
   mocks.agrees = true;
   mocks.end = null;
 });
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
 
 describe('useSpeechInput (아이폰)', () => {
   it('여러 번 눌러도 매번 녹음해 알아들은 글자를 넘긴다', async () => {

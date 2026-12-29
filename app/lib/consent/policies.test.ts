@@ -5,6 +5,7 @@ import { POLICY_BODIES } from '@/app/privacy/versions';
 import {
   POLICY_RELEASES,
   currentPolicyVersion,
+  isVoiceRecordingOpen,
   latestPolicyVersion,
   previousPolicyVersion,
   policyDateLabel,
@@ -48,6 +49,15 @@ describe('개인정보처리방침 버전', () => {
     );
     expect(recentAmendment(at('2026-11-23T00:00:00+09:00'))).toBeNull();
     expect(recentAmendment(at('2026-11-05T23:59:59+09:00'))).toBeNull();
+  });
+
+  it('녹음해서 글자로 바꾸기는 방침에 넣은 버전이 시행될 때 열린다', () => {
+    expect(isVoiceRecordingOpen(at('2026-12-29T23:59:59+09:00'))).toBe(false);
+    expect(isVoiceRecordingOpen(at('2026-12-30T00:00:00+09:00'))).toBe(true);
+    // 원하는 사람만 쓰는 기능이라 모두에게 다시 동의받지는 않는다
+    expect(currentPolicyVersion(at('2026-12-30T00:00:00+09:00'))).toBe(
+      '2026-11-05',
+    );
   });
 
   it('모든 버전에 본문이 있고, 바뀐 점은 3줄 이내다', () => {

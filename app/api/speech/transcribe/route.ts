@@ -4,7 +4,7 @@
 import { NextResponse } from 'next/server';
 import { invalidRequest, requireUser } from '@/app/api/items/guard';
 import { createDailyCounter } from '@/app/lib/ai/dailyCounter';
-import { VOICE_RECORDING_OPEN } from '@/app/lib/consent/policies';
+import { isVoiceRecordingOpen } from '@/app/lib/consent/policies';
 import { TranscribeRequestSchema } from '@/app/lib/schemas/transcribe';
 import { transcribe } from '@/app/lib/speech/transcribe';
 import { understandItem } from '@/app/lib/speech/understandItem';
@@ -14,7 +14,7 @@ const isRateLimited = createDailyCounter('voice');
 export async function POST(request: Request) {
   const { userId, response } = await requireUser();
   if (response) return response;
-  if (!VOICE_RECORDING_OPEN) {
+  if (!isVoiceRecordingOpen()) {
     return NextResponse.json({ error: 'unavailable' }, { status: 503 });
   }
 

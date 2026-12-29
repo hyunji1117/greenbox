@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiFetch } from '@/app/lib/api/apiFetch';
-import { VOICE_RECORDING_OPEN } from '@/app/lib/consent/policies';
+import { isVoiceRecordingOpen } from '@/app/lib/consent/policies';
 import {
   TranscribeResponseSchema,
   type SpeechKind,
@@ -111,7 +111,7 @@ export function useSpeechInput(
   // 서버가 그린 화면과 맞추기 위해 지원 여부는 화면이 붙은 뒤에 확인한다
   useEffect(() => {
     const isApple = isAppleMobile();
-    const records = isApple && VOICE_RECORDING_OPEN && canRecord();
+    const records = isApple && isVoiceRecordingOpen() && canRecord();
     setUsesKeyboard(isApple && !records);
     setIsSupported(isApple ? records : Boolean(getRecognition()));
     return () => {
