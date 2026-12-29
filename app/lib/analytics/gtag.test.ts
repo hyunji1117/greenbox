@@ -7,6 +7,7 @@ import {
   resetAnalyticsForTest,
   resolveTrafficParams,
   setGuideTestMode,
+  sanitizeUrl,
   setInternalDevice,
   track,
   trackPageView,
@@ -76,12 +77,13 @@ describe('track', () => {
 
     const names = commands().map(c => `${c[0]}:${String(c[1])}`);
     expect(names[0]).toMatch(/^js:/);
-    expect(names.slice(-3)).toEqual([
+    expect(names.slice(-4)).toEqual([
       'config:G-TEST',
+      'set:[object Object]',
       'event:page_view',
       'event:item_added',
     ]);
-    expect(commands().at(-3)?.[2]).toEqual({ send_page_view: false });
+    expect(commands().at(-4)?.[2]).toMatchObject({ send_page_view: false });
     expect(commands().at(-1)?.[2]).toEqual({
       source: 'fridge_quick_add',
       count: 1,
@@ -95,8 +97,8 @@ describe('track', () => {
     track('comment_added');
     trackPageView('http://localhost/');
 
-    expect(commands().at(-3)?.[2]).toEqual({});
-    expect(commands().at(-2)?.[2]).toEqual({ debug_mode: true });
+    expect(commands().at(-4)?.[2]).toEqual({});
+    expect(commands().at(-3)?.[2]).toEqual({ debug_mode: true });
     expect(commands().at(-1)?.[2]).toMatchObject({ debug_mode: true });
   });
 
@@ -120,5 +122,53 @@ describe('track', () => {
     initAnalytics('G-TEST');
     initAnalytics('G-TEST');
     expect(commands().filter(c => c[0] === 'config')).toHaveLength(1);
+  });
+});
+
+describe('sanitizeUrl', () => {
+  it('초대 코드는 GA4로 보내지 않는다', () => {
+    expect(sanitizeUrl('https://ourfridge-greenbox.com/join/abc123')).toBe(
+      'https://ourfridge-greenbox.com/join/_',
+    );
+  });
+
+  it('탭과 유입 경로만 남기고 로그인 값 같은 나머지 검색어는 지운다', () => {
+    expect(
+      sanitizeUrl(
+        'https://ourfridge-greenbox.com/mobile/login?challenge=xyz&redirect=%2Fjoin%2Fabc',
+      ),
+    ).toBe('https://ourfridge-greenbox.com/mobile/login');
+    expect(
+      sanitizeUrl(
+        'https://ourfridge-greenbox.com/?tab=fridge&utm_source=kakao&code=1#top',
+      ),
+    ).toBe('https://ourfridge-greenbox.com/?tab=fridge&utm_source=kakao');
+  });
+
+  it('주소가 아니면 빈 값', () => {
+    expect(sanitizeUrl('')).toBe('');
+  });
+});
+
+describe('trackPageView 주소', () => {
+  beforeEach(() => {
+    resetAnalyticsForTest();
+    localStorage.clear();
+  });
+  afterEach(() => {
+    delete window.dataLayer;
+  });
+
+  it('페이지 조회와 자동 수집 이벤트 모두 초대 코드를 지운 주소를 쓴다', () => {
+    initAnalytics('G-TEST');
+    trackPageView('http://localhost/join/secret-code');
+    const set = commands().at(-2);
+    expect(set?.[0]).toBe('set');
+    expect(set?.[1]).toMatchObject({
+      page_location: 'http://localhost/join/_',
+    });
+    expect(commands().at(-1)?.[2]).toMatchObject({
+      page_location: 'http://localhost/join/_',
+    });
   });
 });

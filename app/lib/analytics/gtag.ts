@@ -225,7 +225,13 @@ export function initAnalytics(gaId: string): void {
   );
   gtag('js', new Date());
   // debug_mode는 설정에 넣어야 자동 수집 이벤트(스크롤 등)까지 함께 표시된다
-  gtag('config', gaId, { send_page_view: false, ...traffic });
+  gtag('config', gaId, {
+    send_page_view: false,
+    // 첫 페이지 조회 전에 생기는 자동 이벤트에도 초대 코드가 담기지 않게 한다
+    page_location: sanitizeUrl(window.location.href),
+    page_referrer: sanitizeUrl(document.referrer),
+    ...traffic,
+  });
 }
 
 // 설치한 앱은 다시 열어도 페이지를 새로 불러오지 않을 수 있어, 테스트 기기 표시를 이벤트마다 다시 읽어 붙인다.
@@ -236,10 +242,36 @@ function liveTrafficParams(): TrafficParams {
     : {};
 }
 
+// GA4로 보내는 주소에서 초대 코드와 로그인 값처럼 남이 쓰면 안 되는 값을 지운다 (2026-12-14, Play 심사 준비)
+// 경로: /join/<초대 코드> -> /join/_ . 검색어: 탭과 유입 경로(utm_)만 남긴다 (challenge, redirect 등은 지움)
+export function sanitizeUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return '';
+  }
+  url.pathname = url.pathname.replace(/^\/join\/[^/]+/, '/join/_');
+  const kept = new URLSearchParams();
+  url.searchParams.forEach((value, key) => {
+    if (key === 'tab' || key.startsWith('utm_')) kept.append(key, value);
+  });
+  url.search = kept.toString();
+  url.hash = '';
+  return url.toString();
+}
+
 export function trackPageView(url: string): void {
   if (!initializedId || isGuideTestOn()) return;
+  const pageLocation = sanitizeUrl(url);
+  // gtag.js가 스스로 보내는 이벤트(스크롤 등)도 브라우저 주소 대신 지운 주소를 쓰게 먼저 설정한다.
+  // 직전 화면 주소(page_referrer)에도 초대 코드가 남으므로 함께 지운다
+  gtag('set', {
+    page_location: pageLocation,
+    page_referrer: sanitizeUrl(document.referrer),
+  });
   gtag('event', 'page_view', {
-    page_location: url,
+    page_location: pageLocation,
     page_title: document.title,
     ...liveTrafficParams(),
   });
