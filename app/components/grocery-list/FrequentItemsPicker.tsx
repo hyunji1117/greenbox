@@ -9,6 +9,7 @@ import Image from 'next/image';
 import { Check, Plus, SearchIcon, XIcon } from 'lucide-react';
 import InputAddActions from '@/app/components/common/InputAddActions';
 import PhotoAddSheet from '@/app/components/fridge/PhotoAddSheet';
+import { usePhotoConsent } from '@/app/components/fridge/PhotoConsentSheet';
 import SegmentedTabs, { SURFACE } from '@/app/components/common/SegmentedTabs';
 import { mockItems, type FridgeItem } from '@/app/data/mockItems';
 import { findByName } from '@/app/lib/items/nameMatch';
@@ -63,6 +64,8 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   // 사진으로 담기: 사진 속 식재료를 찾아 골라서 리스트에 한 번에 담는다
   const cameraRef = useRef<HTMLInputElement>(null);
+  // 처음 한 번은 사진을 AI로 보낸다고 알리고 동의를 받은 뒤 카메라를 연다 (다시 찍기도 같은 길)
+  const photoConsent = usePhotoConsent(() => cameraRef.current?.click());
   const [photo, setPhoto] = useState<File | null>(null);
   const keyword = query.trim();
   // 찾는 동안에는 종류와 상관없이 이름에 들어간 식재료를 모두 보여 준다 (탭에 없는 기타 품목 포함)
@@ -124,7 +127,7 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
         <InputAddActions
           canSubmit={Boolean(keyword) && !speech.isListening}
           submitLabel="적은 이름 리스트에 추가하기"
-          onCamera={() => cameraRef.current?.click()}
+          onCamera={photoConsent.request}
           speech={speech}
         />
       </form>
@@ -142,10 +145,11 @@ const FrequentItemsPicker: React.FC<FrequentItemsPickerProps> = ({
           if (file) setPhoto(file);
         }}
       />
+      {photoConsent.sheet}
       <PhotoAddSheet
         file={photo}
         onClose={() => setPhoto(null)}
-        onRetake={() => cameraRef.current?.click()}
+        onRetake={photoConsent.request}
         onPickToList={onPickMany}
         onAdded={() => setPhoto(null)}
       />

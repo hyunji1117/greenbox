@@ -109,7 +109,12 @@ const PhotoAddSheet: React.FC<PhotoAddSheetProps> = ({
       const image = await prepareImage(photo);
       return apiFetch('/api/items/recognize', RecognizeResponseSchema, {
         method: 'POST',
-        body: { image: image.base64, mediaType: image.mediaType },
+        // 카메라를 열기 전에 PhotoConsentSheet에서 동의를 받았다
+        body: {
+          image: image.base64,
+          mediaType: image.mediaType,
+          agreed: true,
+        },
       });
     },
     onSuccess: ({ items: found }) =>

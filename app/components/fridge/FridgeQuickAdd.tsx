@@ -10,6 +10,7 @@ import React, { useRef, useState } from 'react';
 import { PlusIcon, ShoppingBasket } from 'lucide-react';
 import InputAddActions from '@/app/components/common/InputAddActions';
 import PhotoAddSheet from '@/app/components/fridge/PhotoAddSheet';
+import { usePhotoConsent } from '@/app/components/fridge/PhotoConsentSheet';
 import { useVoiceFoodName } from '@/app/lib/speech/useVoiceFoodName';
 import VoiceCheckNotice from '@/app/components/common/VoiceCheckNotice';
 import PlaceSheet from '@/app/components/fridge/shelves/PlaceSheet';
@@ -100,10 +101,12 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
   });
   const speech = voice.speech;
   const cameraRef = useRef<HTMLInputElement>(null);
-  const openCamera = () => {
+  // 처음 한 번은 사진을 AI로 보낸다고 알리고 동의를 받은 뒤 카메라를 연다 (다시 찍기도 같은 길)
+  const photoConsent = usePhotoConsent(() => {
     setNotice('');
     cameraRef.current?.click();
-  };
+  });
+  const openCamera = photoConsent.request;
   const trimmedName = name.trim();
   const homeSuggestions = getHomeSuggestions(items, category, name);
   const rebuySuggestions = getRebuySuggestions(items, category, name);
@@ -280,6 +283,7 @@ const FridgeQuickAdd: React.FC<FridgeQuickAddProps> = ({
           )}
         </div>
       </div>
+      {photoConsent.sheet}
       <PhotoAddSheet
         file={photo}
         onClose={() => setPhoto(null)}

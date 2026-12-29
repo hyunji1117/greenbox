@@ -100,6 +100,9 @@ export const POLICY_RELEASES: readonly PolicyRelease[] = [
 // 레시피(품목 이름을 해외 AI로 보냄)를 방침에 넣은 버전. 이 버전이 시행되면 모두에게 연다
 export const RECIPE_POLICY_VERSION = '2026-11-09';
 
+// 사진으로 등록(사진을 해외 AI로 보냄)을 방침에 넣은 버전. 이 버전으로 동의한 기기는 다시 묻지 않는다
+export const PHOTO_POLICY_VERSION = '2026-11-05';
+
 const effectiveTime = (release: PolicyRelease) =>
   new Date(release.effectiveAt).getTime();
 

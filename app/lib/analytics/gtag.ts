@@ -28,6 +28,8 @@ type EventParams = {
   recipe_made: undefined;
   // 레시피를 처음 쓸 때 해외 AI로 품목 이름을 보내는 데 동의
   recipe_consent_agreed: undefined;
+  // 사진으로 등록을 처음 쓸 때 해외 AI로 사진을 보내는 데 동의
+  photo_consent_agreed: undefined;
   recipe_opened: undefined;
   recipe_missing_added: { count: number };
   recipe_cooked: { finished: number };

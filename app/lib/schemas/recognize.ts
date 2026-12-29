@@ -15,6 +15,8 @@ export const RecognizeRequestSchema = z.object({
     .max(MAX_IMAGE_BASE64_LENGTH)
     .regex(/^[A-Za-z0-9+/]+=*$/),
   mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  // 사진을 보내기 전에 받는 동의 (PhotoConsentSheet). true가 아니면 사진을 AI로 보내지 않는다
+  agreed: z.literal(true),
 });
 
 export const RecognizedItemSchema = z.object({

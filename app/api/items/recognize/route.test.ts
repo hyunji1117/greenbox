@@ -26,7 +26,7 @@ const post = (body: unknown) =>
       body: JSON.stringify(body),
     }),
   );
-const photo = { image: 'aGVsbG8=', mediaType: 'image/jpeg' };
+const photo = { image: 'aGVsbG8=', mediaType: 'image/jpeg', agreed: true };
 
 let userId = 100;
 beforeEach(() => {
@@ -44,6 +44,12 @@ describe('POST /api/items/recognize', () => {
   it('로그인하지 않으면 사진을 보내지 않는다', async () => {
     mocks.auth.mockResolvedValue(null);
     expect((await post(photo)).status).toBe(401);
+    expect(mocks.recognize).not.toHaveBeenCalled();
+  });
+
+  it('사진을 보내는 데 동의하지 않았으면 AI로 보내지 않는다', async () => {
+    expect((await post({ ...photo, agreed: undefined })).status).toBe(400);
+    expect((await post({ ...photo, agreed: false })).status).toBe(400);
     expect(mocks.recognize).not.toHaveBeenCalled();
   });
 
